@@ -855,7 +855,7 @@
         feedbackHtml = `
           <div class="instant-feedback-bar ${fbClass}" style="max-width:100%;">
             <span>${icon} Hoàn thành câu: Đúng ${subCorrect}/4 ý.</span>
-            <span class="fb-sub">+${pts.toFixed(2)} / 1,00 điểm</span>
+            <span class="fb-sub">+${pts.toFixed(2).replace('.', ',')} / 1,00 điểm</span>
           </div>
         `;
       }
