@@ -1,16 +1,16 @@
 /* ==========================================================================
    Ôn Tập Lịch Sử — Chủ Đề 1 (CNXH từ 1917 đến nay)
-   Instant Per-Question Feedback + End-of-Exam Scoring + Browser Cache Tracking
+   - 87 Trắc Nghiệm (Instant Per-Question Feedback + End-of-Exam Scoring)
+   - 5 Tự Luận Học Thuộc (1. Học nguyên văn · 2. Điền từ khóa · 3. Tự trả bài)
+   - Browser Cache Tracking by Student Name (localStorage)
    ========================================================================== */
 (function () {
   'use strict';
 
   const STORAGE_KEY = 'lichsu_cd1_tracker_v1';
   const EXAMS = window.EXAMS_DATA || [];
+  const ESSAYS = window.ESSAYS_DATA || [];
 
-  // Official Vietnamese 2025 THPT scoring:
-  // Part I: 0.25 pt per MCQ
-  // Part II: per T/F question (4 items): 0->0, 1->0.1, 2->0.25, 3->0.5, 4->1.0
   const TF_POINTS_TABLE = [0, 0.1, 0.25, 0.5, 1.0];
 
   const TOPIC_LABELS = {
@@ -56,7 +56,9 @@
 
   function getActiveProfile() {
     if (!store.activeProfileKey) return null;
-    return store.profiles[store.activeProfileKey] || null;
+    const p = store.profiles[store.activeProfileKey];
+    if (p && !p.essays) p.essays = {};
+    return p || null;
   }
 
   function setOrCreateProfile(rawName) {
@@ -70,13 +72,30 @@
         createdAt: new Date().toISOString(),
         inProgress: {},
         attempts: [],
+        essays: {},
       };
     } else {
       store.profiles[key].name = clean;
+      if (!store.profiles[key].essays) store.profiles[key].essays = {};
     }
     store.activeProfileKey = key;
     saveStore(store);
     return store.profiles[key];
+  }
+
+  function getEssayProgress(profile, essayId) {
+    if (!profile) return { mastered: false, clozeBestPct: null, recallBestCount: null, lastDraftText: '' };
+    if (!profile.essays) profile.essays = {};
+    return profile.essays[essayId] || { mastered: false, clozeBestPct: null, recallBestCount: null, lastDraftText: '' };
+  }
+
+  function updateEssayProgress(essayId, patch) {
+    const profile = getActiveProfile();
+    if (!profile) return;
+    if (!profile.essays) profile.essays = {};
+    const cur = profile.essays[essayId] || { mastered: false, clozeBestPct: null, recallBestCount: null, lastDraftText: '' };
+    profile.essays[essayId] = { ...cur, ...patch, updatedAt: new Date().toISOString() };
+    saveStore(store);
   }
 
   function getBestAttempt(profile, examId) {
@@ -93,17 +112,33 @@
   }
 
   /* -------------------- App UI State -------------------- */
-  let view = 'home'; // 'home' | 'quiz' | 'result' | 'review'
-  let activeMenuTab = 'main'; // 'main' | 'practice'
+  let view = 'home'; // 'home' | 'quiz' | 'result' | 'review' | 'essay'
+  let activeMenuTab = 'main'; // 'main' | 'practice' | 'essay'
   let activeExam = null;
   let currentIndex = 0;
-  let mcqAnswers = {};  // { qNum: 'A'|'B'|'C'|'D' } -> locked immediately upon selection!
-  let tfAnswers = {};   // { qNum: { a: bool, b: bool, c: bool, d: bool } }
-  let tfLocked = {};    // { qNum: true } -> auto-locked immediately once all 4 items are chosen!
+  let mcqAnswers = {};
+  let tfAnswers = {};
+  let tfLocked = {};
   let remainingSec = 45 * 60;
   let timerHandle = null;
   let activeResultAttempt = null;
   let editingName = false;
+
+  // Essay Studio state
+  let activeEssayIdx = 0;
+  let essayMode = 'read'; // 'read' | 'cloze' | 'recall'
+  let essayHighlightOn = true;
+  let essayHideMode = false;
+  let essayRevealedBullets = {}; // { bulletIdx: true }
+  let clozeInputMode = 'chips'; // 'chips' | 'type'
+  let clozeValues = []; // string per blank slot
+  let clozeActiveSlot = 0;
+  let clozeChecked = false;
+  let clozeBankOrder = []; // shuffled array of { chipIdx, text }
+  let clozeUsedChipBySlot = {}; // { slotIdx: chipIdx }
+  let recallDraft = '';
+  let recallEvaluated = false;
+  let recallManualTicks = {}; // { bulletIdx: bool }
 
   const appEl = document.getElementById('app');
   const modalRoot = document.getElementById('modal-root');
@@ -125,6 +160,18 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function normalizeVi(str) {
+    return String(str ?? '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/[–—]/g, '-')
+      .replace(/[.,;:()“”"'?!]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
   }
 
   function formatTime(sec) {
@@ -166,9 +213,7 @@
         pill.textContent = `⏱ ${formatTime(remainingSec)}`;
         pill.classList.toggle('timer-warn', remainingSec <= 300);
       }
-      if (remainingSec % 5 === 0) {
-        persistInProgress();
-      }
+      if (remainingSec % 5 === 0) persistInProgress();
       if (remainingSec === 0) {
         stopTimer();
         showToast('Hết giờ làm bài! Hệ thống tự động chấm điểm.');
@@ -193,14 +238,11 @@
 
   function countAnswered(exam, mAns, tAns) {
     let mcqDone = 0;
-    for (const q of exam.mcq) {
-      if (mAns[q.number]) mcqDone++;
-    }
+    for (const q of exam.mcq) if (mAns[q.number]) mcqDone++;
     let tfDone = 0;
     for (const q of exam.tf) {
       const ans = tAns[q.number] || {};
-      const filled = ['a', 'b', 'c', 'd'].filter(k => typeof ans[k] === 'boolean').length;
-      if (filled === 4) tfDone++;
+      if (['a', 'b', 'c', 'd'].every(k => typeof ans[k] === 'boolean')) tfDone++;
     }
     return { mcqDone, tfDone, totalDone: mcqDone + tfDone, total: exam.mcq.length + exam.tf.length };
   }
@@ -215,13 +257,94 @@
     return bits.join(' · ');
   }
 
-  /* -------------------- Scoring Engine -------------------- */
-  function gradeExam(exam, mAns, tAns) {
-    let mcqCorrect = 0;
-    let mcqPoints = 0;
-    let tfPoints = 0;
-    let tfItemsCorrect = 0;
+  /* -------------------- Essay Helpers -------------------- */
+  function getEssayBlanksFlat(essay) {
+    const slots = [];
+    essay.bullets.forEach((b, bi) => {
+      b.blanks.forEach((phrase, pli) => {
+        slots.push({ slotIdx: slots.length, bulletIdx: bi, blankIdx: pli, answer: phrase });
+      });
+    });
+    return slots;
+  }
 
+  function initEssayState(idx, mode = 'read') {
+    activeEssayIdx = Math.max(0, Math.min(idx, ESSAYS.length - 1));
+    const essay = ESSAYS[activeEssayIdx];
+    essayMode = mode;
+    essayHideMode = false;
+    essayRevealedBullets = {};
+
+    // Prepare Cloze state with deterministic shuffled word bank
+    const slots = getEssayBlanksFlat(essay);
+    clozeValues = slots.map(() => '');
+    clozeActiveSlot = 0;
+    clozeChecked = false;
+    clozeUsedChipBySlot = {};
+    const indexed = slots.map((s, i) => ({ chipIdx: i, text: s.answer }));
+    // Deterministic Fisher-Yates using essay index so chips aren't in reading order
+    let seed = (activeEssayIdx + 1) * 9301 + 49297;
+    for (let i = indexed.length - 1; i > 0; i--) {
+      seed = (seed * 16807) % 2147483647;
+      const j = seed % (i + 1);
+      [indexed[i], indexed[j]] = [indexed[j], indexed[i]];
+    }
+    clozeBankOrder = indexed;
+
+    // Load saved draft for Free Recall
+    const prog = getEssayProgress(getActiveProfile(), essay.id);
+    recallDraft = prog.lastDraftText || '';
+    recallEvaluated = false;
+    recallManualTicks = {};
+  }
+
+  function highlightVerbatimText(text, highlights) {
+    if (!essayHighlightOn || !highlights || !highlights.length) {
+      return escapeHtml(text);
+    }
+    // Sort longer phrases first so substrings don't break longer matches
+    const sorted = [...highlights].sort((a, b) => b.length - a.length);
+    const ranges = [];
+    for (const phrase of sorted) {
+      let start = 0;
+      while (true) {
+        const pos = text.indexOf(phrase, start);
+        if (pos === -1) break;
+        const end = pos + phrase.length;
+        const overlaps = ranges.some(r => pos < r.end && end > r.start);
+        if (!overlaps) ranges.push({ start, end });
+        start = end;
+      }
+    }
+    ranges.sort((a, b) => a.start - b.start);
+    let html = '';
+    let cursor = 0;
+    for (const r of ranges) {
+      if (r.start > cursor) html += escapeHtml(text.slice(cursor, r.start));
+      html += `<mark class="kw-mark">${escapeHtml(text.slice(r.start, r.end))}</mark>`;
+      cursor = r.end;
+    }
+    if (cursor < text.length) html += escapeHtml(text.slice(cursor));
+    return html;
+  }
+
+  function evaluateRecall(essay, userText) {
+    const norm = normalizeVi(userText);
+    return essay.bullets.map((b, bi) => {
+      const kwResults = b.keywords.map(kw => {
+        const found = kw.patterns.some(pat => norm.includes(normalizeVi(pat)));
+        return { label: kw.label, found };
+      });
+      const hitCount = kwResults.filter(k => k.found).length;
+      const autoHit = kwResults.length > 0 && hitCount >= Math.ceil(kwResults.length / 2);
+      const checked = typeof recallManualTicks[bi] === 'boolean' ? recallManualTicks[bi] : autoHit;
+      return { bulletIdx: bi, cue: b.cue, text: b.text, kwResults, hitCount, autoHit, checked };
+    });
+  }
+
+  /* -------------------- Quiz Scoring Engine -------------------- */
+  function gradeExam(exam, mAns, tAns) {
+    let mcqCorrect = 0, mcqPoints = 0, tfPoints = 0, tfItemsCorrect = 0;
     const topicStats = {
       'Liên Xô': { correct: 0, total: 0 },
       'Đông Âu': { correct: 0, total: 0 },
@@ -259,18 +382,11 @@
     const score10 = maxRaw > 0 ? Math.round((rawScore / maxRaw) * 10 * 100) / 100 : 0;
 
     return {
-      mcqCorrect,
-      mcqTotal: exam.mcq.length,
-      mcqPoints: Math.round(mcqPoints * 100) / 100,
-      maxMcqPoints,
-      tfItemsCorrect,
-      tfTotalItems: exam.tf.length * 4,
-      tfPoints: Math.round(tfPoints * 100) / 100,
-      maxTfPoints,
-      rawScore,
-      maxRaw,
-      score10,
-      topicStats,
+      mcqCorrect, mcqTotal: exam.mcq.length,
+      mcqPoints: Math.round(mcqPoints * 100) / 100, maxMcqPoints,
+      tfItemsCorrect, tfTotalItems: exam.tf.length * 4,
+      tfPoints: Math.round(tfPoints * 100) / 100, maxTfPoints,
+      rawScore, maxRaw, score10, topicStats,
     };
   }
 
@@ -304,20 +420,21 @@
   }
 
   /* -------------------- Navigation Actions -------------------- */
-  function openExam(examId, forceFresh = false) {
+  function ensureProfileOrPrompt() {
     const profile = getActiveProfile();
-    if (!profile) {
-      const inp = document.getElementById('student-name-input');
-      if (inp && inp.value.trim()) {
-        setOrCreateProfile(inp.value);
-      } else {
-        showToast('Vui lòng nhập họ tên thí sinh trước khi vào làm bài!');
-        if (inp) inp.focus();
-        return;
-      }
+    if (profile) return profile;
+    const inp = document.getElementById('student-name-input');
+    if (inp && inp.value.trim()) {
+      return setOrCreateProfile(inp.value);
     }
+    showToast('Vui lòng nhập họ tên thí sinh trước khi vào ôn tập!');
+    if (inp) inp.focus();
+    return null;
+  }
 
-    const activeProf = getActiveProfile();
+  function openExam(examId, forceFresh = false) {
+    const activeProf = ensureProfileOrPrompt();
+    if (!activeProf) return;
     const exam = EXAMS.find(e => e.id === examId);
     if (!exam) return;
 
@@ -330,12 +447,9 @@
       mcqAnswers = saved.mcqAnswers || {};
       tfAnswers = saved.tfAnswers || {};
       tfLocked = saved.tfLocked || {};
-      // Ensure any already-4/4 TF from saved state is locked
       for (const q of exam.tf) {
         const ans = tfAnswers[q.number] || {};
-        if (['a', 'b', 'c', 'd'].every(k => typeof ans[k] === 'boolean')) {
-          tfLocked[q.number] = true;
-        }
+        if (['a', 'b', 'c', 'd'].every(k => typeof ans[k] === 'boolean')) tfLocked[q.number] = true;
       }
       showToast(`Đã khôi phục bài làm dở (${exam.code}).`);
     } else {
@@ -349,6 +463,18 @@
 
     view = 'quiz';
     startTimer();
+    render();
+  }
+
+  function openEssay(essayId, startMode = 'read') {
+    const activeProf = ensureProfileOrPrompt();
+    if (!activeProf) return;
+    const idx = ESSAYS.findIndex(e => e.id === essayId);
+    if (idx === -1) return;
+    stopTimer();
+    activeMenuTab = 'essay';
+    initEssayState(idx, startMode);
+    view = 'essay';
     render();
   }
 
@@ -403,9 +529,7 @@
         const cls = ['nav-cell'];
         if (idx === currentIndex) cls.push('current');
         const chosen = mcqAnswers[q.number];
-        if (chosen || isRev) {
-          cls.push(chosen === q.answer ? 'rev-ok' : 'rev-bad');
-        }
+        if (chosen || isRev) cls.push(chosen === q.answer ? 'rev-ok' : 'rev-bad');
         return `<button type="button" class="${cls.join(' ')}" data-jump="${idx}">${q.number}</button>`;
       }).join('');
       sectionsHtml += `
@@ -454,9 +578,7 @@
     if (!activeExam) return;
     const stats = countAnswered(activeExam, mcqAnswers, tfAnswers);
     const missing = [];
-    for (const q of activeExam.mcq) {
-      if (!mcqAnswers[q.number]) missing.push(`Câu ${q.number}`);
-    }
+    for (const q of activeExam.mcq) if (!mcqAnswers[q.number]) missing.push(`Câu ${q.number}`);
     for (const q of activeExam.tf) {
       const ans = tfAnswers[q.number] || {};
       const filled = ['a', 'b', 'c', 'd'].filter(k => typeof ans[k] === 'boolean').length;
@@ -499,7 +621,22 @@
             </tr>
           `;
         }).join('')
-      : `<tr><td colspan="5" style="text-align:center;">Thí sinh này chưa hoàn thành bộ đề nào.</td></tr>`;
+      : `<tr><td colspan="5" style="text-align:center;">Thí sinh này chưa hoàn thành bộ trắc nghiệm nào.</td></tr>`;
+
+    const essayRows = profile
+      ? ESSAYS.map(e => {
+          const pr = getEssayProgress(profile, e.id);
+          const status = pr.mastered ? '✓ Đã thuộc vững' : (pr.clozeBestPct !== null || pr.recallBestCount !== null ? 'Đang ôn' : 'Chưa học');
+          return `
+            <tr>
+              <td><strong>${escapeHtml(e.code)}</strong></td>
+              <td>${pr.clozeBestPct !== null ? `${pr.clozeBestPct}%` : '—'}</td>
+              <td>${pr.recallBestCount !== null ? `${pr.recallBestCount}/4 ý` : '—'}</td>
+              <td>${status}</td>
+            </tr>
+          `;
+        }).join('')
+      : '';
 
     const profileSwitchBtns = allProfiles.map(p => {
       const doneCount = new Set(p.attempts.map(a => a.examId)).size;
@@ -511,7 +648,7 @@
 
     openModal(`
       <div class="modal-header">
-        <h2 class="modal-title">Lịch sử điểm số &amp; Hồ sơ đã lưu</h2>
+        <h2 class="modal-title">Lịch sử điểm số &amp; Tiến độ học thuộc</h2>
         <button type="button" class="btn-ink btn-sm btn-peach" data-close-modal>Đóng</button>
       </div>
       ${allProfiles.length > 0 ? `
@@ -519,19 +656,22 @@
         <div class="profile-pill-list">${profileSwitchBtns}</div>
       ` : ''}
       ${profile ? `
-        <div class="nav-section-title">Bảng điểm của: ${escapeHtml(profile.name)}</div>
+        <div class="nav-section-title">Bảng điểm Trắc nghiệm của: ${escapeHtml(profile.name)}</div>
         <div style="overflow-x:auto;">
           <table class="history-table">
             <thead>
-              <tr>
-                <th>Bộ đề</th>
-                <th>Điểm</th>
-                <th>Chi tiết</th>
-                <th>Thời gian</th>
-                <th>Thao tác</th>
-              </tr>
+              <tr><th>Bộ đề</th><th>Điểm</th><th>Chi tiết</th><th>Thời gian</th><th>Thao tác</th></tr>
             </thead>
             <tbody>${rows}</tbody>
+          </table>
+        </div>
+        <div class="nav-section-title" style="margin-top:16px;">Tiến độ học thuộc Tự luận (5 câu):</div>
+        <div style="overflow-x:auto;">
+          <table class="history-table">
+            <thead>
+              <tr><th>Câu</th><th>Điền từ khóa</th><th>Tự trả bài</th><th>Trạng thái</th></tr>
+            </thead>
+            <tbody>${essayRows}</tbody>
           </table>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px;flex-wrap:wrap;">
@@ -544,7 +684,7 @@
   function exportCsvForProfile() {
     const profile = getActiveProfile();
     if (!profile || !profile.attempts.length) {
-      showToast('Chưa có lượt làm bài nào để xuất.');
+      showToast('Chưa có lượt làm bài trắc nghiệm nào để xuất.');
       return;
     }
     const header = ['Thí sinh', 'Bộ đề', 'Điểm quy đổi (thang 10)', 'Điểm thô', 'Điểm thô tối đa', 'Chi tiết đúng', 'Thời gian hoàn thành'];
@@ -571,64 +711,108 @@
     showToast('Đã tải file bảng điểm CSV!');
   }
 
-  /* -------------------- Render Views -------------------- */
+  /* -------------------- Render Home -------------------- */
   function renderHome() {
     const profile = getActiveProfile();
     const mainList = EXAMS.filter(e => (e.category || 'main') === 'main');
     const practiceList = EXAMS.filter(e => e.category === 'practice');
-    const visibleList = activeMenuTab === 'practice' ? practiceList : mainList;
+    const masteredEssays = profile ? ESSAYS.filter(e => getEssayProgress(profile, e.id).mastered).length : 0;
 
-    const completedInTab = profile
-      ? new Set(profile.attempts.filter(a => visibleList.some(e => e.id === a.examId)).map(a => a.examId)).size
-      : 0;
-    const completedAll = profile ? new Set(profile.attempts.map(a => a.examId)).size : 0;
+    let listHtml = '';
+    let tabHeading = '';
+    let summaryPill = '';
 
-    const examRowsHtml = visibleList.map((exam, i) => {
-      const best = getBestAttempt(profile, exam.id);
-      const latest = getLatestAttempt(profile, exam.id);
-      const draft = profile && profile.inProgress[exam.id];
-      const totalQ = exam.mcq.length + exam.tf.length;
+    if (activeMenuTab === 'essay') {
+      tabHeading = '5 CÂU TỰ LUẬN HỌC THUỘC (NGUYÊN VĂN · ĐIỀN TỪ · TRẢ BÀI)';
+      summaryPill = `Đã thuộc: ${masteredEssays} / ${ESSAYS.length} câu`;
+      listHtml = ESSAYS.map(essay => {
+        const pr = getEssayProgress(profile, essay.id);
+        const chips = [];
+        if (pr.mastered) chips.push(`<span class="tag-chip done">✓ Đã thuộc vững</span>`);
+        if (pr.clozeBestPct !== null) chips.push(`<span class="tag-chip progress">Điền từ: ${pr.clozeBestPct}%</span>`);
+        if (pr.recallBestCount !== null) chips.push(`<span class="tag-chip">Trả bài: ${pr.recallBestCount}/4 ý</span>`);
+        const meta = `4 ý cốt lõi · Đọc nguyên văn trước, luyện điền từ khóa và tự viết trả bài`;
 
-      let statusTag = '';
-      let scoreSummary = `${exam.subtitle} · ${exam.durationMinutes} phút`;
-      let primaryBtnText = 'Bắt đầu';
-
-      if (draft) {
-        const st = countAnswered(exam, draft.mcqAnswers || {}, draft.tfAnswers || {});
-        statusTag = `<span class="tag-chip progress">Đang làm (${st.totalDone}/${totalQ})</span>`;
-        primaryBtnText = 'Làm tiếp';
-      } else if (best) {
-        statusTag = `<span class="tag-chip done">Cao nhất: ${best.score10.toFixed(1)}/10</span>`;
-        const tries = profile.attempts.filter(a => a.examId === exam.id).length;
-        scoreSummary = `Đã làm ${tries} lần · ${formatAttemptSummaryParts(best)}`;
-        primaryBtnText = 'Làm lại';
-      }
-
-      const mediaChip = exam.hasMediaTag
-        ? `<span class="tag-chip media">${escapeHtml(exam.hasMediaTag)}</span>`
-        : '';
-
-      return `
-        <div class="exam-row">
-          <div class="exam-badge">
-            <span class="exam-badge-sm">${escapeHtml(exam.badgeTop || 'ĐỀ')}</span>
-            <span class="exam-badge-num">${escapeHtml(exam.badgeNum || `0${i + 1}`)}</span>
-          </div>
-          <div class="exam-info">
-            <div class="exam-title-line">
-              <span class="exam-title">${escapeHtml(exam.title)}</span>
-              ${mediaChip}
-              ${statusTag}
+        return `
+          <div class="exam-row">
+            <div class="exam-badge">
+              <span class="exam-badge-sm">${escapeHtml(essay.badgeTop)}</span>
+              <span class="exam-badge-num">${escapeHtml(essay.badgeNum)}</span>
             </div>
-            <div class="exam-meta">${escapeHtml(scoreSummary)}</div>
+            <div class="exam-info">
+              <div class="exam-title-line">
+                <span class="exam-title">${escapeHtml(essay.title)}</span>
+                <span class="tag-chip media">${escapeHtml(essay.topic)}</span>
+                ${chips.join('')}
+              </div>
+              <div class="exam-meta">${escapeHtml(meta)}</div>
+            </div>
+            <div class="exam-cta-group">
+              <button type="button" class="btn-ink btn-sm" data-open-essay="${escapeHtml(essay.id)}" data-essay-start="recall">Trả bài</button>
+              <button type="button" class="btn-ink btn-sm btn-peach" data-open-essay="${escapeHtml(essay.id)}" data-essay-start="read">Học nguyên văn</button>
+            </div>
           </div>
-          <div class="exam-cta-group">
-            ${latest ? `<button type="button" class="btn-ink btn-sm" data-review-attempt="${escapeHtml(latest.id)}">Xem bài</button>` : ''}
-            <button type="button" class="btn-ink btn-sm btn-peach" data-start-exam="${escapeHtml(exam.id)}">${primaryBtnText}</button>
+        `;
+      }).join('');
+    } else {
+      const visibleList = activeMenuTab === 'practice' ? practiceList : mainList;
+      const completedInTab = profile
+        ? new Set(profile.attempts.filter(a => visibleList.some(e => e.id === a.examId)).map(a => a.examId)).size
+        : 0;
+      const completedAll = profile ? new Set(profile.attempts.map(a => a.examId)).size : 0;
+
+      tabHeading = activeMenuTab === 'main'
+        ? '3 ĐỀ TỔNG HỢP (55 CÂU TN + 12 CÂU ĐÚNG/SAI)'
+        : '4 GÓI TƯ LIỆU ĐÚNG/SAI BỔ SUNG (20 CÂU — 80 Ý)';
+      summaryPill = `Đã làm: ${completedInTab}/${visibleList.length} (Tổng ${completedAll}/${EXAMS.length})`;
+
+      listHtml = visibleList.map((exam, i) => {
+        const best = getBestAttempt(profile, exam.id);
+        const latest = getLatestAttempt(profile, exam.id);
+        const draft = profile && profile.inProgress[exam.id];
+        const totalQ = exam.mcq.length + exam.tf.length;
+
+        let statusTag = '';
+        let scoreSummary = `${exam.subtitle} · ${exam.durationMinutes} phút`;
+        let primaryBtnText = 'Bắt đầu';
+
+        if (draft) {
+          const st = countAnswered(exam, draft.mcqAnswers || {}, draft.tfAnswers || {});
+          statusTag = `<span class="tag-chip progress">Đang làm (${st.totalDone}/${totalQ})</span>`;
+          primaryBtnText = 'Làm tiếp';
+        } else if (best) {
+          statusTag = `<span class="tag-chip done">Cao nhất: ${best.score10.toFixed(1)}/10</span>`;
+          const tries = profile.attempts.filter(a => a.examId === exam.id).length;
+          scoreSummary = `Đã làm ${tries} lần · ${formatAttemptSummaryParts(best)}`;
+          primaryBtnText = 'Làm lại';
+        }
+
+        const mediaChip = exam.hasMediaTag
+          ? `<span class="tag-chip media">${escapeHtml(exam.hasMediaTag)}</span>`
+          : '';
+
+        return `
+          <div class="exam-row">
+            <div class="exam-badge">
+              <span class="exam-badge-sm">${escapeHtml(exam.badgeTop || 'ĐỀ')}</span>
+              <span class="exam-badge-num">${escapeHtml(exam.badgeNum || `0${i + 1}`)}</span>
+            </div>
+            <div class="exam-info">
+              <div class="exam-title-line">
+                <span class="exam-title">${escapeHtml(exam.title)}</span>
+                ${mediaChip}
+                ${statusTag}
+              </div>
+              <div class="exam-meta">${escapeHtml(scoreSummary)}</div>
+            </div>
+            <div class="exam-cta-group">
+              ${latest ? `<button type="button" class="btn-ink btn-sm" data-review-attempt="${escapeHtml(latest.id)}">Xem bài</button>` : ''}
+              <button type="button" class="btn-ink btn-sm btn-peach" data-start-exam="${escapeHtml(exam.id)}">${primaryBtnText}</button>
+            </div>
           </div>
-        </div>
-      `;
-    }).join('');
+        `;
+      }).join('');
+    }
 
     const studentBarHtml = (!profile || editingName)
       ? `
@@ -639,7 +823,7 @@
             class="student-input"
             type="text"
             maxlength="60"
-            placeholder="Nhập tên của bạn để lưu điểm..."
+            placeholder="Nhập tên của bạn để lưu điểm &amp; tiến độ..."
             value="${profile ? escapeHtml(profile.name) : ''}"
             required
           />
@@ -658,55 +842,292 @@
         </div>
       `;
 
-    const tabHeading = activeMenuTab === 'main'
-      ? '3 ĐỀ TỔNG HỢP (55 CÂU TN + 12 CÂU ĐÚNG/SAI)'
-      : '4 GÓI TƯ LIỆU ĐÚNG/SAI BỔ SUNG (20 CÂU — 80 Ý)';
-
     appEl.innerHTML = `
       <header class="home-header">
         <div class="title-plaque">ÔN TẬP LỊCH SỬ — CHỦ ĐỀ 1</div>
-        <div class="subtitle-strip">Chủ nghĩa xã hội từ năm 1917 đến nay · Chấm ngay sau từng câu &amp; Tổng kết cuối đề</div>
+        <div class="subtitle-strip">Chủ nghĩa xã hội từ năm 1917 đến nay · 87 câu Trắc nghiệm + 5 câu Tự luận học thuộc</div>
         <div class="student-bar">${studentBarHtml}</div>
       </header>
 
       <main class="folded-card menu-card">
-        <div class="menu-tabs" role="tablist" aria-label="Chọn khu vực đề">
-          <button
-            type="button"
-            role="tab"
-            aria-selected="${activeMenuTab === 'main'}"
-            class="menu-tab-btn ${activeMenuTab === 'main' ? 'active' : ''}"
-            data-switch-tab="main"
-          >
-            <span>3 Đề Thi Tổng Hợp</span>
-            <span class="menu-tab-sub">67 câu · Đủ cả Phần I &amp; Phần II</span>
+        <div class="menu-tabs" role="tablist" aria-label="Chọn khu vực ôn tập">
+          <button type="button" role="tab" aria-selected="${activeMenuTab === 'main'}" class="menu-tab-btn ${activeMenuTab === 'main' ? 'active' : ''}" data-switch-tab="main">
+            <span>3 Đề Tổng Hợp</span>
+            <span class="menu-tab-sub">67 câu · Phần I &amp; II</span>
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected="${activeMenuTab === 'practice'}"
-            class="menu-tab-btn ${activeMenuTab === 'practice' ? 'active' : ''}"
-            data-switch-tab="practice"
-          >
-            <span>Luyện Tư Liệu Đúng/Sai</span>
-            <span class="menu-tab-sub">20 câu tư liệu còn lại · Phủ đủ 100%</span>
+          <button type="button" role="tab" aria-selected="${activeMenuTab === 'practice'}" class="menu-tab-btn ${activeMenuTab === 'practice' ? 'active' : ''}" data-switch-tab="practice">
+            <span>Luyện Tư Liệu Đ/S</span>
+            <span class="menu-tab-sub">20 câu còn lại · Phủ 100%</span>
+          </button>
+          <button type="button" role="tab" aria-selected="${activeMenuTab === 'essay'}" class="menu-tab-btn ${activeMenuTab === 'essay' ? 'active' : ''}" data-switch-tab="essay">
+            <span>Tự Luận Học Thuộc</span>
+            <span class="menu-tab-sub">5 câu · Đọc thuộc &amp; Trả bài</span>
           </button>
         </div>
 
         <div class="menu-top-row">
           <h1 class="menu-heading">${tabHeading}</h1>
-          <span class="menu-summary-pill">Đã làm: ${completedInTab}/${visibleList.length} (Tổng ${completedAll}/${EXAMS.length})</span>
+          <span class="menu-summary-pill">${summaryPill}</span>
         </div>
 
-        <div class="exam-list">${examRowsHtml}</div>
+        <div class="exam-list">${listHtml}</div>
       </main>
 
       <p class="home-footer-note">
-        87 câu trắc nghiệm (55 câu Phần I + 32 câu Đúng/Sai) · Báo đúng/sai ngay khi hoàn thành mỗi câu · Lưu cache theo tên
+        Chấm tức thì từng câu trắc nghiệm · Học nguyên văn &amp; tự trả bài tự luận · Tự động lưu cache theo tên thí sinh
       </p>
     `;
   }
 
+  /* -------------------- Render Essay Studio (3 Modes) -------------------- */
+  function renderEssayStudio() {
+    const profile = getActiveProfile();
+    const essay = ESSAYS[activeEssayIdx];
+    const prog = getEssayProgress(profile, essay.id);
+
+    let modeBodyHtml = '';
+
+    if (essayMode === 'read') {
+      const bulletsHtml = essay.bullets.map((b, bi) => {
+        const isMasked = essayHideMode && !essayRevealedBullets[bi];
+        const inner = isMasked
+          ? `<button type="button" class="essay-hidden-mask" data-toggle-bullet="${bi}">Đang che để tự nhẩm — Bấm vào đây để lật xem nguyên văn</button>`
+          : `<p class="essay-verbatim-text">- ${highlightVerbatimText(b.text, b.highlights)}</p>`;
+
+        return `
+          <div class="essay-bullet-card">
+            <div class="essay-bullet-head">
+              <span class="essay-cue-tag">${escapeHtml(b.cue)}</span>
+              ${essayHideMode ? `<button type="button" class="btn-ink btn-sm" data-toggle-bullet="${bi}">${isMasked ? 'Lật xem' : 'Che lại'}</button>` : ''}
+            </div>
+            ${inner}
+          </div>
+        `;
+      }).join('');
+
+      modeBodyHtml = `
+        <div class="essay-toolbar">
+          <div class="essay-toggle-group">
+            <button type="button" class="toggle-pill ${essayHighlightOn ? 'on' : ''}" data-toggle-highlight>
+              ${essayHighlightOn ? '✓ Đang tô nổi từ khóa' : 'Hiện văn bản thuần'}
+            </button>
+            <button type="button" class="toggle-pill ${essayHideMode ? 'on' : ''}" data-toggle-hide-mode>
+              ${essayHideMode ? '✓ Đang bật chế độ che để nhẩm' : 'Bật chế độ che để nhẩm'}
+            </button>
+          </div>
+          <span class="fb-sub">Đọc kỹ nguyên văn 4 ý trước khi luyện trả bài</span>
+        </div>
+
+        <div class="essay-bullets">${bulletsHtml}</div>
+
+        <div class="essay-action-row">
+          <button type="button" class="btn-ink btn-sm ${prog.mastered ? 'btn-ochre' : ''}" data-toggle-mastered>
+            ${prog.mastered ? '✓ Đã đánh dấu thuộc câu này' : 'Đánh dấu đã thuộc câu này'}
+          </button>
+          <button type="button" class="btn-ink btn-peach" data-set-essay-mode="cloze">Bước 2: Luyện điền từ khóa →</button>
+        </div>
+      `;
+    } else if (essayMode === 'cloze') {
+      const slots = getEssayBlanksFlat(essay);
+      let globalSlotCursor = 0;
+      let correctBlanks = 0;
+
+      const bulletsHtml = essay.bullets.map(b => {
+        // Split b.text sequentially by each phrase in b.blanks
+        let remaining = b.text;
+        let rendered = '';
+        for (const phrase of b.blanks) {
+          const sIdx = globalSlotCursor++;
+          const pos = remaining.indexOf(phrase);
+          const before = pos >= 0 ? remaining.slice(0, pos) : '';
+          remaining = pos >= 0 ? remaining.slice(pos + phrase.length) : remaining;
+          rendered += escapeHtml(before);
+
+          const val = clozeValues[sIdx] || '';
+          const isOk = normalizeVi(val) === normalizeVi(phrase);
+          if (clozeChecked && isOk) correctBlanks++;
+
+          if (clozeInputMode === 'chips') {
+            const cls = ['cloze-slot'];
+            if (!clozeChecked && clozeActiveSlot === sIdx) cls.push('active-slot');
+            if (!clozeChecked && val) cls.push('filled');
+            if (clozeChecked) cls.push(isOk ? 'is-correct' : 'is-wrong');
+            rendered += `<button type="button" class="${cls.join(' ')}" data-select-slot="${sIdx}" ${clozeChecked ? 'disabled' : ''}>${val ? escapeHtml(val) : `[ Ô ${sIdx + 1} ]`}</button>`;
+            if (clozeChecked && !isOk) {
+              rendered += `<span class="cloze-fix-hint">→ ${escapeHtml(phrase)}</span>`;
+            }
+          } else {
+            const cls = ['cloze-input'];
+            if (clozeChecked) cls.push(isOk ? 'is-correct' : 'is-wrong');
+            rendered += `<input type="text" class="${cls.join(' ')}" data-type-slot="${sIdx}" placeholder="Ô ${sIdx + 1}..." value="${escapeHtml(val)}" ${clozeChecked ? 'disabled' : ''} />`;
+            if (clozeChecked && !isOk) {
+              rendered += `<span class="cloze-fix-hint">→ ${escapeHtml(phrase)}</span>`;
+            }
+          }
+        }
+        rendered += escapeHtml(remaining);
+
+        return `
+          <div class="essay-bullet-card">
+            <div class="essay-bullet-head"><span class="essay-cue-tag">${escapeHtml(b.cue)}</span></div>
+            <p class="cloze-bullet-text">- ${rendered}</p>
+          </div>
+        `;
+      }).join('');
+
+      const usedChipSet = new Set(Object.values(clozeUsedChipBySlot));
+      const wordBankHtml = (clozeInputMode === 'chips' && !clozeChecked)
+        ? `
+          <div class="word-bank">
+            <p class="word-bank-title">Ngân hàng từ khóa (bấm thẻ để điền vào ô đang chọn · bấm ô đã điền để gỡ ra):</p>
+            <div class="word-bank-chips">
+              ${clozeBankOrder.map(c => `
+                <button type="button" class="bank-chip" data-pick-chip="${c.chipIdx}" ${usedChipSet.has(c.chipIdx) ? 'disabled' : ''}>${escapeHtml(c.text)}</button>
+              `).join('')}
+            </div>
+          </div>
+        `
+        : '';
+
+      const pct = slots.length ? Math.round((correctBlanks / slots.length) * 100) : 0;
+      const fbClass = pct === 100 ? 'fb-ok' : pct >= 60 ? 'fb-partial' : 'fb-bad';
+      const clozeResultHtml = clozeChecked
+        ? `
+          <div class="instant-feedback-bar ${fbClass}" style="max-width:100%;">
+            <span>${pct === 100 ? '✓ Xuất sắc!' : 'Kết quả điền từ khóa:'} Đúng ${correctBlanks}/${slots.length} ô (${pct}%).</span>
+            <span class="fb-sub">${pct === 100 ? 'Đã nhớ rất chắc từ khóa!' : 'Xem các ô màu đỏ để ghi nhớ lại.'}</span>
+          </div>
+        `
+        : '';
+
+      modeBodyHtml = `
+        <div class="essay-toolbar">
+          <div class="essay-toggle-group">
+            <button type="button" class="toggle-pill ${clozeInputMode === 'chips' ? 'on' : ''}" data-cloze-input-mode="chips">Ghép thẻ từ khóa</button>
+            <button type="button" class="toggle-pill ${clozeInputMode === 'type' ? 'on' : ''}" data-cloze-input-mode="type">Tự gõ tay</button>
+          </div>
+          <span class="fb-sub">Tổng ${slots.length} từ khóa cốt lõi</span>
+        </div>
+
+        <div class="essay-bullets">${bulletsHtml}</div>
+        ${wordBankHtml}
+        ${clozeResultHtml}
+
+        <div class="essay-action-row">
+          <button type="button" class="btn-ink btn-sm" data-reset-cloze>Làm lại từ đầu</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${!clozeChecked
+              ? `<button type="button" class="btn-ink btn-ochre" data-check-cloze>Kiểm tra kết quả</button>`
+              : `<button type="button" class="btn-ink btn-peach" data-set-essay-mode="recall">Bước 3: Tự viết trả bài →</button>`
+            }
+          </div>
+        </div>
+      `;
+    } else {
+      // Mode 3: Free Recall
+      if (!recallEvaluated) {
+        modeBodyHtml = `
+          <div class="essay-toolbar">
+            <span class="fb-sub">Đáp án đã được ẩn hoàn toàn. Hãy tự gõ lại đủ 4 ý bạn nhớ được (không cần giống từng dấu câu), hoặc nhẩm ngoài giấy rồi bấm Đối chiếu.</span>
+          </div>
+
+          <textarea
+            id="recall-textarea"
+            class="recall-textarea"
+            placeholder="Gõ bài trả lời của bạn tại đây (mỗi ý xuống một dòng cho dễ đối chiếu)..."
+          >${escapeHtml(recallDraft)}</textarea>
+
+          <div class="essay-action-row">
+            <button type="button" class="btn-ink btn-sm" data-set-essay-mode="read">← Xem lại nguyên văn</button>
+            <button type="button" class="btn-ink btn-peach" data-eval-recall>Chấm ý chính &amp; Đối chiếu đáp án</button>
+          </div>
+        `;
+      } else {
+        const results = evaluateRecall(essay, recallDraft);
+        const totalHit = results.filter(r => r.checked).length;
+        const fbClass = totalHit === 4 ? 'fb-ok' : totalHit >= 2 ? 'fb-partial' : 'fb-bad';
+
+        const cardsHtml = results.map(r => `
+          <div class="recall-check-card ${r.checked ? 'hit' : 'miss'}">
+            <div class="essay-bullet-head">
+              <span class="essay-cue-tag">${escapeHtml(r.cue)}</span>
+              <button type="button" class="btn-ink btn-sm" data-toggle-recall-tick="${r.bulletIdx}">
+                ${r.checked ? '✓ Đã nhớ ý này' : '✗ Còn thiếu ý này'}
+              </button>
+            </div>
+            <p class="essay-verbatim-text" style="font-size:0.9rem;">- ${escapeHtml(r.text)}</p>
+            <div class="recall-kw-tags">
+              ${r.kwResults.map(k => `<span class="rkw-tag ${k.found ? 'found' : 'missing'}">${k.found ? '✓' : '·'} ${escapeHtml(k.label)}</span>`).join('')}
+            </div>
+          </div>
+        `).join('');
+
+        modeBodyHtml = `
+          <div class="instant-feedback-bar ${fbClass}" style="max-width:100%;">
+            <span>${totalHit === 4 ? '✓ Đã trả bài đủ 4/4 ý cốt lõi!' : `Kết quả đối chiếu: Đạt ${totalHit}/4 ý.`}</span>
+            <span class="fb-sub">Bạn có thể bấm nút trên mỗi ý để tự xác nhận nếu diễn đạt theo cách khác</span>
+          </div>
+
+          <div class="recall-compare-grid">
+            <div class="recall-user-box">
+              <span class="essay-cue-tag">Bài trả lời của bạn</span>
+              <p class="recall-user-text">${recallDraft.trim() ? escapeHtml(recallDraft) : '(Bạn chưa gõ nội dung — dùng chế độ tự nhẩm & đối chiếu 4 ý bên phải)'}</p>
+            </div>
+            <div class="recall-check-list">${cardsHtml}</div>
+          </div>
+
+          <div class="essay-action-row">
+            <button type="button" class="btn-ink btn-sm" data-retry-recall>Trả bài lại câu này</button>
+            <button type="button" class="btn-ink btn-ochre" data-toggle-mastered>
+              ${prog.mastered ? '✓ Đã thuộc vững câu này' : 'Xác nhận đã thuộc vững'}
+            </button>
+          </div>
+        `;
+      }
+    }
+
+    appEl.innerHTML = `
+      <header class="quiz-topbar">
+        <div class="topbar-left">
+          <button type="button" class="btn-ink btn-sm" data-go-home>← Menu đề</button>
+          <span class="status-pill">TỰ LUẬN · ${escapeHtml(essay.code)}${profile ? ' · ' + escapeHtml(profile.name) : ''}</span>
+        </div>
+        <div class="topbar-right">
+          <span class="status-pill">${prog.mastered ? '✓ Đã thuộc' : 'Đang ôn'}</span>
+        </div>
+      </header>
+
+      <main class="quiz-stage">
+        <div class="question-header-wrap">
+          <div class="question-num-box">TỰ LUẬN — ${escapeHtml(essay.code)}</div>
+          <span class="part-mini-tag">${escapeHtml(essay.topic)}</span>
+        </div>
+
+        <div class="question-banner">${escapeHtml(essay.question)}</div>
+
+        <div class="essay-mode-tabs" role="tablist">
+          <button type="button" class="essay-mode-btn ${essayMode === 'read' ? 'active' : ''}" data-set-essay-mode="read">1. Học nguyên văn</button>
+          <button type="button" class="essay-mode-btn ${essayMode === 'cloze' ? 'active' : ''}" data-set-essay-mode="cloze">2. Điền từ khóa</button>
+          <button type="button" class="essay-mode-btn ${essayMode === 'recall' ? 'active' : ''}" data-set-essay-mode="recall">3. Tự trả bài</button>
+        </div>
+
+        <section class="folded-card answer-stage-card" style="justify-content:flex-start;">
+          ${modeBodyHtml}
+        </section>
+      </main>
+
+      <footer class="quiz-bottombar">
+        <button type="button" class="btn-ink" data-prev-essay ${activeEssayIdx === 0 ? 'disabled' : ''}>← Câu tự luận trước</button>
+        <div class="progress-center">Câu ${activeEssayIdx + 1} / ${ESSAYS.length}</div>
+        ${activeEssayIdx < ESSAYS.length - 1
+          ? `<button type="button" class="btn-ink btn-peach" data-next-essay>Câu tự luận tiếp →</button>`
+          : `<button type="button" class="btn-ink btn-ochre" data-go-home>← Về menu tự luận</button>`
+        }
+      </footer>
+    `;
+  }
+
+  /* -------------------- Render Quiz / Review -------------------- */
   function renderQuizOrReview() {
     const profile = getActiveProfile();
     const isRev = view === 'review';
@@ -726,7 +1147,6 @@
       bannerText = q.question;
 
       const userChoice = mcqAnswers[q.number];
-      // Show instant feedback right after selecting an option (or in review mode)
       const isRevealed = isRev || Boolean(userChoice);
 
       const optionsHtml = ['A', 'B', 'C', 'D'].map(letter => {
@@ -742,12 +1162,7 @@
           }
         }
         return `
-          <button
-            type="button"
-            class="${cls.join(' ')}"
-            data-mcq-choice="${letter}"
-            ${isRevealed ? 'disabled' : ''}
-          >
+          <button type="button" class="${cls.join(' ')}" data-mcq-choice="${letter}" ${isRevealed ? 'disabled' : ''}>
             <span class="opt-letter-box">${letter}</span>
             <span class="opt-text">${escapeHtml(q.options[letter])}</span>
             ${badgeLabel ? `<span class="opt-status-label">${badgeLabel}</span>` : ''}
@@ -758,26 +1173,11 @@
       let feedbackHtml = '';
       if (isRevealed) {
         if (userChoice === q.answer) {
-          feedbackHtml = `
-            <div class="instant-feedback-bar fb-ok">
-              <span>✓ Chính xác! Bạn đã trả lời đúng câu này.</span>
-              <span class="fb-sub">+0,25 điểm</span>
-            </div>
-          `;
+          feedbackHtml = `<div class="instant-feedback-bar fb-ok"><span>✓ Chính xác! Bạn đã trả lời đúng câu này.</span><span class="fb-sub">+0,25 điểm</span></div>`;
         } else if (userChoice) {
-          feedbackHtml = `
-            <div class="instant-feedback-bar fb-bad">
-              <span>✗ Chưa chính xác — Đáp án đúng là ${q.answer}.</span>
-              <span class="fb-sub">+0,00 điểm</span>
-            </div>
-          `;
+          feedbackHtml = `<div class="instant-feedback-bar fb-bad"><span>✗ Chưa chính xác — Đáp án đúng là ${q.answer}.</span><span class="fb-sub">+0,00 điểm</span></div>`;
         } else {
-          feedbackHtml = `
-            <div class="instant-feedback-bar fb-bad">
-              <span>Chưa chọn đáp án — Đáp án chuẩn là ${q.answer}.</span>
-              <span class="fb-sub">+0,00 điểm</span>
-            </div>
-          `;
+          feedbackHtml = `<div class="instant-feedback-bar fb-bad"><span>Chưa chọn đáp án — Đáp án chuẩn là ${q.answer}.</span><span class="fb-sub">+0,00 điểm</span></div>`;
         }
       }
 
@@ -793,12 +1193,7 @@
       const filledCount = ['a', 'b', 'c', 'd'].filter(k => typeof curAns[k] === 'boolean').length;
       const isRevealed = isRev || Boolean(tfLocked[q.number]);
 
-      const parasHtml = q.passage
-        .split('\n')
-        .filter(Boolean)
-        .map(p => `<p class="tf-passage-para">${escapeHtml(p)}</p>`)
-        .join('');
-
+      const parasHtml = q.passage.split('\n').filter(Boolean).map(p => `<p class="tf-passage-para">${escapeHtml(p)}</p>`).join('');
       const contextHtml = `
         <div class="tf-context-panel">
           ${parasHtml}
@@ -828,20 +1223,8 @@
             </div>
             <div class="tf-toggle-row">
               ${reviewNote}
-              <button
-                type="button"
-                class="tf-btn ${picked === true ? 'active' : ''}"
-                data-tf-key="${st.key}"
-                data-tf-val="true"
-                ${isRevealed ? 'disabled' : ''}
-              >ĐÚNG</button>
-              <button
-                type="button"
-                class="tf-btn ${picked === false ? 'active' : ''}"
-                data-tf-key="${st.key}"
-                data-tf-val="false"
-                ${isRevealed ? 'disabled' : ''}
-              >SAI</button>
+              <button type="button" class="tf-btn ${picked === true ? 'active' : ''}" data-tf-key="${st.key}" data-tf-val="true" ${isRevealed ? 'disabled' : ''}>ĐÚNG</button>
+              <button type="button" class="tf-btn ${picked === false ? 'active' : ''}" data-tf-key="${st.key}" data-tf-val="false" ${isRevealed ? 'disabled' : ''}>SAI</button>
             </div>
           </div>
         `;
@@ -860,13 +1243,7 @@
         `;
       }
 
-      cardBodyHtml = `
-        <div class="tf-split">
-          ${contextHtml}
-          <div class="tf-statements">${stmtsHtml}</div>
-        </div>
-        ${feedbackHtml}
-      `;
+      cardBodyHtml = `<div class="tf-split">${contextHtml}<div class="tf-statements">${stmtsHtml}</div></div>${feedbackHtml}`;
     }
 
     appEl.innerHTML = `
@@ -890,12 +1267,8 @@
           <div class="question-num-box">${titlePlaqueText}</div>
           <span class="part-mini-tag">${partTagText}</span>
         </div>
-
         <div class="question-banner">${escapeHtml(bannerText)}</div>
-
-        <section class="folded-card answer-stage-card">
-          ${cardBodyHtml}
-        </section>
+        <section class="folded-card answer-stage-card">${cardBodyHtml}</section>
       </main>
 
       <footer class="quiz-bottombar">
@@ -911,6 +1284,7 @@
     `;
   }
 
+  /* -------------------- Render Result -------------------- */
   function renderResult() {
     const profile = getActiveProfile();
     const a = activeResultAttempt;
@@ -966,12 +1340,10 @@
 
       <main class="folded-card result-card">
         <div class="score-hero">${scoreCardsHtml}</div>
-
         <div>
           <div class="nav-section-title" style="margin-top:0;">Thống kê theo từng mạch kiến thức:</div>
           <div class="lesson-breakdown">${breakdownHtml}</div>
         </div>
-
         <div class="result-actions">
           <button type="button" class="btn-ink btn-peach" data-review-current>Xem lại từng câu &amp; Đáp án chuẩn</button>
           <button type="button" class="btn-ink btn-ochre" data-retry-exam="${escapeHtml(a.examId)}">Làm lại bộ này</button>
@@ -985,6 +1357,7 @@
     if (view === 'home') renderHome();
     else if (view === 'quiz' || view === 'review') renderQuizOrReview();
     else if (view === 'result') renderResult();
+    else if (view === 'essay') renderEssayStudio();
   }
 
   /* -------------------- Event Delegation -------------------- */
@@ -1004,37 +1377,35 @@
     }
   });
 
+  appEl.addEventListener('input', (e) => {
+    if (e.target.hasAttribute('data-type-slot')) {
+      const idx = parseInt(e.target.getAttribute('data-type-slot'), 10);
+      clozeValues[idx] = e.target.value;
+    } else if (e.target.id === 'recall-textarea') {
+      recallDraft = e.target.value;
+      const essay = ESSAYS[activeEssayIdx];
+      if (essay) updateEssayProgress(essay.id, { lastDraftText: recallDraft });
+    }
+  });
+
   appEl.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if (!btn) return;
 
-    if (btn.hasAttribute('data-switch-tab')) {
-      activeMenuTab = btn.getAttribute('data-switch-tab');
-      render();
-      return;
-    }
+    // Menu & profile actions
+    if (btn.hasAttribute('data-switch-tab')) { activeMenuTab = btn.getAttribute('data-switch-tab'); render(); return; }
     if (btn.hasAttribute('data-edit-name')) {
-      editingName = true;
-      render();
+      editingName = true; render();
       const inp = document.getElementById('student-name-input');
       if (inp) { inp.focus(); inp.select(); }
       return;
     }
-    if (btn.hasAttribute('data-cancel-edit-name')) {
-      editingName = false;
-      render();
-      return;
-    }
-    if (btn.hasAttribute('data-open-history')) {
-      showHistoryModal();
-      return;
-    }
-    if (btn.hasAttribute('data-start-exam')) {
-      openExam(btn.getAttribute('data-start-exam'), false);
-      return;
-    }
-    if (btn.hasAttribute('data-retry-exam')) {
-      openExam(btn.getAttribute('data-retry-exam'), true);
+    if (btn.hasAttribute('data-cancel-edit-name')) { editingName = false; render(); return; }
+    if (btn.hasAttribute('data-open-history')) { showHistoryModal(); return; }
+    if (btn.hasAttribute('data-start-exam')) { openExam(btn.getAttribute('data-start-exam'), false); return; }
+    if (btn.hasAttribute('data-retry-exam')) { openExam(btn.getAttribute('data-retry-exam'), true); return; }
+    if (btn.hasAttribute('data-open-essay')) {
+      openEssay(btn.getAttribute('data-open-essay'), btn.getAttribute('data-essay-start') || 'read');
       return;
     }
     if (btn.hasAttribute('data-review-attempt')) {
@@ -1044,49 +1415,25 @@
       if (att) openReview(att);
       return;
     }
-    if (btn.hasAttribute('data-review-current')) {
-      if (activeResultAttempt) openReview(activeResultAttempt);
-      return;
-    }
-    if (btn.hasAttribute('data-go-home')) {
-      goHome();
-      return;
-    }
-    if (btn.hasAttribute('data-back-result')) {
-      view = 'result';
-      render();
-      return;
-    }
-    if (btn.hasAttribute('data-open-nav')) {
-      showNavigatorModal();
-      return;
-    }
-    if (btn.hasAttribute('data-submit-exam')) {
-      showConfirmSubmitModal();
-      return;
-    }
+    if (btn.hasAttribute('data-review-current')) { if (activeResultAttempt) openReview(activeResultAttempt); return; }
+    if (btn.hasAttribute('data-go-home')) { goHome(); return; }
+    if (btn.hasAttribute('data-back-result')) { view = 'result'; render(); return; }
+    if (btn.hasAttribute('data-open-nav')) { showNavigatorModal(); return; }
+    if (btn.hasAttribute('data-submit-exam')) { showConfirmSubmitModal(); return; }
+
+    // Quiz navigation & instant grading
     if (btn.hasAttribute('data-prev-q')) {
-      if (currentIndex > 0) {
-        currentIndex--;
-        persistInProgress();
-        render();
-        window.scrollTo({ top: 0, behavior: 'instant' });
-      }
+      if (currentIndex > 0) { currentIndex--; persistInProgress(); render(); window.scrollTo({ top: 0, behavior: 'instant' }); }
       return;
     }
     if (btn.hasAttribute('data-next-q')) {
       const totalQ = activeExam.mcq.length + activeExam.tf.length;
-      if (currentIndex < totalQ - 1) {
-        currentIndex++;
-        persistInProgress();
-        render();
-        window.scrollTo({ top: 0, behavior: 'instant' });
-      }
+      if (currentIndex < totalQ - 1) { currentIndex++; persistInProgress(); render(); window.scrollTo({ top: 0, behavior: 'instant' }); }
       return;
     }
     if (btn.hasAttribute('data-mcq-choice') && view === 'quiz') {
       const q = activeExam.mcq[currentIndex];
-      if (mcqAnswers[q.number]) return; // Already answered & revealed
+      if (mcqAnswers[q.number]) return;
       mcqAnswers[q.number] = btn.getAttribute('data-mcq-choice');
       persistInProgress();
       render();
@@ -1094,19 +1441,156 @@
     }
     if (btn.hasAttribute('data-tf-key') && view === 'quiz') {
       const q = activeExam.tf[currentIndex - activeExam.mcq.length];
-      if (tfLocked[q.number]) return; // Already completed & revealed
+      if (tfLocked[q.number]) return;
       const key = btn.getAttribute('data-tf-key');
       const val = btn.getAttribute('data-tf-val') === 'true';
       if (!tfAnswers[q.number]) tfAnswers[q.number] = {};
       tfAnswers[q.number][key] = val;
-
-      // Auto-lock & immediately reveal results as soon as all 4 items are answered!
-      const ans = tfAnswers[q.number];
-      if (['a', 'b', 'c', 'd'].every(k => typeof ans[k] === 'boolean')) {
+      if (['a', 'b', 'c', 'd'].every(k => typeof tfAnswers[q.number][k] === 'boolean')) {
         tfLocked[q.number] = true;
       }
       persistInProgress();
       render();
+      return;
+    }
+
+    // Essay Studio actions
+    if (btn.hasAttribute('data-set-essay-mode')) {
+      essayMode = btn.getAttribute('data-set-essay-mode');
+      render();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
+    if (btn.hasAttribute('data-toggle-highlight')) { essayHighlightOn = !essayHighlightOn; render(); return; }
+    if (btn.hasAttribute('data-toggle-hide-mode')) {
+      essayHideMode = !essayHideMode;
+      essayRevealedBullets = {};
+      render();
+      return;
+    }
+    if (btn.hasAttribute('data-toggle-bullet')) {
+      const bi = parseInt(btn.getAttribute('data-toggle-bullet'), 10);
+      essayRevealedBullets[bi] = !essayRevealedBullets[bi];
+      render();
+      return;
+    }
+    if (btn.hasAttribute('data-toggle-mastered')) {
+      const essay = ESSAYS[activeEssayIdx];
+      const cur = getEssayProgress(getActiveProfile(), essay.id);
+      const next = !cur.mastered;
+      updateEssayProgress(essay.id, { mastered: next });
+      showToast(next ? `Đã đánh dấu thuộc vững ${essay.code}!` : `Đã bỏ đánh dấu thuộc ${essay.code}.`);
+      render();
+      return;
+    }
+    if (btn.hasAttribute('data-cloze-input-mode')) {
+      const nextMode = btn.getAttribute('data-cloze-input-mode');
+      if (nextMode !== clozeInputMode) {
+        clozeInputMode = nextMode;
+        const slots = getEssayBlanksFlat(ESSAYS[activeEssayIdx]);
+        clozeValues = slots.map(() => '');
+        clozeUsedChipBySlot = {};
+        clozeActiveSlot = 0;
+        clozeChecked = false;
+        render();
+      }
+      return;
+    }
+    if (btn.hasAttribute('data-select-slot') && !clozeChecked) {
+      const sIdx = parseInt(btn.getAttribute('data-select-slot'), 10);
+      if (clozeValues[sIdx]) {
+        // Clicking a filled slot clears it and re-selects it
+        clozeValues[sIdx] = '';
+        delete clozeUsedChipBySlot[sIdx];
+      }
+      clozeActiveSlot = sIdx;
+      render();
+      return;
+    }
+    if (btn.hasAttribute('data-pick-chip') && !clozeChecked) {
+      const chipIdx = parseInt(btn.getAttribute('data-pick-chip'), 10);
+      const chip = clozeBankOrder.find(c => c.chipIdx === chipIdx);
+      if (!chip) return;
+      // Place into active slot (or first empty slot if active already filled)
+      let target = clozeActiveSlot;
+      if (clozeValues[target]) {
+        const firstEmpty = clozeValues.findIndex(v => !v);
+        if (firstEmpty === -1) return;
+        target = firstEmpty;
+      }
+      clozeValues[target] = chip.text;
+      clozeUsedChipBySlot[target] = chipIdx;
+      const nextEmpty = clozeValues.findIndex(v => !v);
+      clozeActiveSlot = nextEmpty !== -1 ? nextEmpty : target;
+      render();
+      return;
+    }
+    if (btn.hasAttribute('data-reset-cloze')) {
+      const slots = getEssayBlanksFlat(ESSAYS[activeEssayIdx]);
+      clozeValues = slots.map(() => '');
+      clozeUsedChipBySlot = {};
+      clozeActiveSlot = 0;
+      clozeChecked = false;
+      render();
+      return;
+    }
+    if (btn.hasAttribute('data-check-cloze')) {
+      const essay = ESSAYS[activeEssayIdx];
+      const slots = getEssayBlanksFlat(essay);
+      let ok = 0;
+      slots.forEach((s, i) => { if (normalizeVi(clozeValues[i]) === normalizeVi(s.answer)) ok++; });
+      const pct = Math.round((ok / slots.length) * 100);
+      clozeChecked = true;
+      const cur = getEssayProgress(getActiveProfile(), essay.id);
+      const bestPct = cur.clozeBestPct === null ? pct : Math.max(cur.clozeBestPct, pct);
+      updateEssayProgress(essay.id, { clozeBestPct: bestPct });
+      render();
+      return;
+    }
+    if (btn.hasAttribute('data-eval-recall')) {
+      const essay = ESSAYS[activeEssayIdx];
+      recallManualTicks = {};
+      recallEvaluated = true;
+      const results = evaluateRecall(essay, recallDraft);
+      const hitCount = results.filter(r => r.checked).length;
+      const cur = getEssayProgress(getActiveProfile(), essay.id);
+      const bestRecall = cur.recallBestCount === null ? hitCount : Math.max(cur.recallBestCount, hitCount);
+      updateEssayProgress(essay.id, {
+        lastDraftText: recallDraft,
+        recallBestCount: bestRecall,
+        mastered: cur.mastered || hitCount === 4,
+      });
+      render();
+      return;
+    }
+    if (btn.hasAttribute('data-toggle-recall-tick')) {
+      const bi = parseInt(btn.getAttribute('data-toggle-recall-tick'), 10);
+      const essay = ESSAYS[activeEssayIdx];
+      const resultsBefore = evaluateRecall(essay, recallDraft);
+      recallManualTicks[bi] = !resultsBefore[bi].checked;
+      const resultsAfter = evaluateRecall(essay, recallDraft);
+      const hitCount = resultsAfter.filter(r => r.checked).length;
+      const cur = getEssayProgress(getActiveProfile(), essay.id);
+      const bestRecall = cur.recallBestCount === null ? hitCount : Math.max(cur.recallBestCount, hitCount);
+      updateEssayProgress(essay.id, {
+        recallBestCount: bestRecall,
+        mastered: cur.mastered || hitCount === 4,
+      });
+      render();
+      return;
+    }
+    if (btn.hasAttribute('data-retry-recall')) {
+      recallEvaluated = false;
+      recallManualTicks = {};
+      render();
+      return;
+    }
+    if (btn.hasAttribute('data-prev-essay')) {
+      if (activeEssayIdx > 0) { initEssayState(activeEssayIdx - 1, 'read'); render(); window.scrollTo({ top: 0, behavior: 'instant' }); }
+      return;
+    }
+    if (btn.hasAttribute('data-next-essay')) {
+      if (activeEssayIdx < ESSAYS.length - 1) { initEssayState(activeEssayIdx + 1, 'read'); render(); window.scrollTo({ top: 0, behavior: 'instant' }); }
       return;
     }
   });
@@ -1114,10 +1598,7 @@
   modalContent.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if (!btn) return;
-    if (btn.hasAttribute('data-close-modal')) {
-      closeModal();
-      return;
-    }
+    if (btn.hasAttribute('data-close-modal')) { closeModal(); return; }
     if (btn.hasAttribute('data-jump')) {
       currentIndex = parseInt(btn.getAttribute('data-jump'), 10);
       persistInProgress();
@@ -1126,10 +1607,7 @@
       window.scrollTo({ top: 0, behavior: 'instant' });
       return;
     }
-    if (btn.hasAttribute('data-confirm-submit')) {
-      submitExam();
-      return;
-    }
+    if (btn.hasAttribute('data-confirm-submit')) { submitExam(); return; }
     if (btn.hasAttribute('data-switch-profile')) {
       const key = btn.getAttribute('data-switch-profile');
       if (store.profiles[key]) {
@@ -1149,31 +1627,20 @@
       if (att) openReview(att);
       return;
     }
-    if (btn.hasAttribute('data-export-csv')) {
-      exportCsvForProfile();
-      return;
-    }
+    if (btn.hasAttribute('data-export-csv')) { exportCsvForProfile(); return; }
   });
 
-  // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !modalRoot.hidden) {
-      closeModal();
-      return;
-    }
+    if (e.key === 'Escape' && !modalRoot.hidden) { closeModal(); return; }
     if (!modalRoot.hidden) return;
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
 
     if ((view === 'quiz' || view === 'review') && activeExam) {
       const totalQ = activeExam.mcq.length + activeExam.tf.length;
       if (e.key === 'ArrowLeft' && currentIndex > 0) {
-        currentIndex--;
-        persistInProgress();
-        render();
+        currentIndex--; persistInProgress(); render();
       } else if (e.key === 'ArrowRight' && currentIndex < totalQ - 1) {
-        currentIndex++;
-        persistInProgress();
-        render();
+        currentIndex++; persistInProgress(); render();
       } else if (view === 'quiz' && currentIndex < activeExam.mcq.length) {
         const up = e.key.toUpperCase();
         const q = activeExam.mcq[currentIndex];

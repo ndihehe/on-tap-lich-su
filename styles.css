@@ -287,7 +287,7 @@ button:focus-visible, input:focus-visible {
 
 .menu-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 10px;
   margin-bottom: 16px;
 }
@@ -1069,13 +1069,349 @@ button:focus-visible, input:focus-visible {
 }
 
 /* ==========================================================================
+   ESSAY STUDY & SELF-RECALL STUDIO (3 MODES: VERBATIM / CLOZE / FREE RECALL)
+   ========================================================================== */
+.essay-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  width: 100%;
+}
+
+.essay-mode-btn {
+  padding: 10px 12px;
+  border: var(--border-w) solid var(--ink);
+  background: var(--paper-white);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.88rem;
+  text-align: center;
+  transition: transform 0.1s ease, background-color 0.12s ease;
+}
+
+.essay-mode-btn:hover {
+  background: var(--surface-mint-hover);
+}
+
+.essay-mode-btn.active {
+  background: var(--badge-peach);
+  box-shadow: var(--shadow-hard-sm);
+  transform: translate(-1px, -1px);
+}
+
+.essay-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1.5px dashed var(--ink);
+}
+
+.essay-toggle-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.toggle-pill {
+  padding: 6px 12px;
+  border: 1.5px solid var(--ink);
+  background: var(--paper-white);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.toggle-pill.on {
+  background: var(--banner-ochre);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+/* Mode 1: Verbatim Reading & Flashcard Flip */
+.essay-bullets {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.essay-bullet-card {
+  background: var(--paper-white);
+  border: var(--border-w) solid var(--ink);
+  padding: 14px 16px;
+}
+
+.essay-bullet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.essay-cue-tag {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.84rem;
+  background: var(--badge-peach);
+  border: 1.5px solid var(--ink);
+  padding: 3px 10px;
+}
+
+.essay-verbatim-text {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.72;
+  color: var(--ink);
+}
+
+.kw-mark {
+  background: #F4DFA0;
+  border-bottom: 2px solid var(--ink);
+  padding: 0 3px;
+  font-weight: 700;
+}
+
+.essay-hidden-mask {
+  width: 100%;
+  padding: 14px;
+  border: 1.5px dashed var(--ink);
+  background: var(--surface-mint);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.essay-hidden-mask:hover {
+  background: var(--selected-bg);
+}
+
+/* Mode 2: Cloze Keyword Fill-in */
+.cloze-bullet-text {
+  margin: 0;
+  font-size: 0.96rem;
+  line-height: 1.95;
+}
+
+.cloze-slot {
+  display: inline-flex;
+  align-items: center;
+  min-width: 110px;
+  padding: 2px 10px;
+  margin: 0 3px;
+  border: 2px solid var(--ink);
+  background: var(--paper-white);
+  font-family: var(--font-mono);
+  font-size: 0.86rem;
+  font-weight: 700;
+  vertical-align: baseline;
+  transition: background-color 0.1s ease;
+}
+
+.cloze-slot.active-slot {
+  background: var(--selected-bg);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.cloze-slot.filled {
+  background: var(--badge-peach);
+}
+
+.cloze-slot.is-correct {
+  background: var(--correct-bg);
+  border-color: var(--correct-border);
+  color: var(--correct-border);
+}
+
+.cloze-slot.is-wrong {
+  background: var(--wrong-bg);
+  border-color: var(--wrong-border);
+  color: var(--wrong-border);
+}
+
+.cloze-input {
+  display: inline-block;
+  width: 190px;
+  max-width: 100%;
+  padding: 3px 8px;
+  margin: 0 3px;
+  border: 2px solid var(--ink);
+  background: var(--paper-white);
+  font-family: var(--font-mono);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.cloze-input.is-correct {
+  background: var(--correct-bg);
+  border-color: var(--correct-border);
+}
+
+.cloze-input.is-wrong {
+  background: var(--wrong-bg);
+  border-color: var(--wrong-border);
+}
+
+.cloze-fix-hint {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 6px;
+  background: var(--correct-bg);
+  border: 1.5px solid var(--correct-border);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--correct-border);
+}
+
+.word-bank {
+  background: var(--paper-white);
+  border: var(--border-w) solid var(--ink);
+  padding: 14px 16px;
+}
+
+.word-bank-title {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.85rem;
+  margin: 0 0 10px;
+}
+
+.word-bank-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bank-chip {
+  padding: 7px 12px;
+  border: 1.5px solid var(--ink);
+  background: var(--badge-peach);
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  font-weight: 700;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.bank-chip:hover:not(:disabled) {
+  background: var(--banner-ochre);
+}
+
+.bank-chip:disabled {
+  opacity: 0.35;
+  box-shadow: none;
+  cursor: not-allowed;
+  text-decoration: line-through;
+}
+
+/* Mode 3: Free Recall & Auto Keyword Check */
+.recall-textarea {
+  width: 100%;
+  min-height: 210px;
+  padding: 14px 16px;
+  border: var(--border-w) solid var(--ink);
+  background: var(--paper-white);
+  font-family: var(--font-sans);
+  font-size: 0.96rem;
+  line-height: 1.68;
+  resize: vertical;
+}
+
+.recall-compare-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.recall-user-box {
+  background: var(--paper-white);
+  border: var(--border-w) solid var(--ink);
+  padding: 14px 16px;
+}
+
+.recall-user-text {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  font-size: 0.92rem;
+  line-height: 1.65;
+}
+
+.recall-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.recall-check-card {
+  background: var(--paper-white);
+  border: var(--border-w) solid var(--ink);
+  padding: 12px 14px;
+}
+
+.recall-check-card.hit {
+  background: var(--correct-bg);
+  border-color: var(--correct-border);
+}
+
+.recall-check-card.miss {
+  background: var(--wrong-bg);
+  border-color: var(--wrong-border);
+}
+
+.recall-kw-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.rkw-tag {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border: 1.5px solid var(--ink);
+  background: var(--paper-white);
+}
+
+.rkw-tag.found {
+  background: #A7DC92;
+  border-color: var(--correct-border);
+}
+
+.rkw-tag.missing {
+  background: #F9C6C0;
+  border-color: var(--wrong-border);
+}
+
+.essay-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+/* ==========================================================================
    RESPONSIVE
    ========================================================================== */
 @media (max-width: 820px) {
-  .tf-split {
+  .tf-split,
+  .recall-compare-grid {
     grid-template-columns: 1fr;
   }
   .lesson-breakdown {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .menu-tabs,
+  .essay-mode-tabs {
     grid-template-columns: 1fr;
   }
 }
