@@ -312,7 +312,7 @@
         if (pos === -1) break;
         const end = pos + phrase.length;
         const overlaps = ranges.some(r => pos < r.end && end > r.start);
-        if (!overlaps) ranges.push({ start, end });
+        if (!overlaps) ranges.push({ start: pos, end });
         start = end;
       }
     }
