@@ -113,7 +113,7 @@
 
   /* -------------------- App UI State -------------------- */
   let view = 'home'; // 'home' | 'quiz' | 'result' | 'review' | 'essay'
-  let activeMenuTab = 'main'; // 'main' | 'practice' | 'essay'
+  let activeMenuTab = 'main'; // 'main' | 'practice' | 'essay' | 'econ'
   let activeExam = null;
   let currentIndex = 0;
   let mcqAnswers = {};
@@ -124,7 +124,8 @@
   let activeResultAttempt = null;
   let editingName = false;
 
-  // Essay Studio state
+  // Essay Studio state (scoped by subject: 'su' or 'kt')
+  let activeEssaySubject = 'su';
   let activeEssayIdx = 0;
   let essayMode = 'read'; // 'read' | 'cloze' | 'recall'
   let essayHighlightOn = true;
@@ -258,6 +259,15 @@
   }
 
   /* -------------------- Essay Helpers -------------------- */
+  function getEssaysBySubject(subj) {
+    return ESSAYS.filter(e => (e.subject || 'su') === subj);
+  }
+
+  function getActiveEssay() {
+    const list = getEssaysBySubject(activeEssaySubject);
+    return list[activeEssayIdx] || list[0];
+  }
+
   function getEssayBlanksFlat(essay) {
     const slots = [];
     essay.bullets.forEach((b, bi) => {
@@ -268,22 +278,22 @@
     return slots;
   }
 
-  function initEssayState(idx, mode = 'read') {
-    activeEssayIdx = Math.max(0, Math.min(idx, ESSAYS.length - 1));
-    const essay = ESSAYS[activeEssayIdx];
+  function initEssayState(subj, idx, mode = 'read') {
+    activeEssaySubject = subj || 'su';
+    const list = getEssaysBySubject(activeEssaySubject);
+    activeEssayIdx = Math.max(0, Math.min(idx, list.length - 1));
+    const essay = list[activeEssayIdx];
     essayMode = mode;
     essayHideMode = false;
     essayRevealedBullets = {};
 
-    // Prepare Cloze state with deterministic shuffled word bank
     const slots = getEssayBlanksFlat(essay);
     clozeValues = slots.map(() => '');
     clozeActiveSlot = 0;
     clozeChecked = false;
     clozeUsedChipBySlot = {};
     const indexed = slots.map((s, i) => ({ chipIdx: i, text: s.answer }));
-    // Deterministic Fisher-Yates using essay index so chips aren't in reading order
-    let seed = (activeEssayIdx + 1) * 9301 + 49297;
+    let seed = (activeEssayIdx + 1) * 9301 + (activeEssaySubject === 'kt' ? 7919 : 49297);
     for (let i = indexed.length - 1; i > 0; i--) {
       seed = (seed * 16807) % 2147483647;
       const j = seed % (i + 1);
@@ -291,7 +301,6 @@
     }
     clozeBankOrder = indexed;
 
-    // Load saved draft for Free Recall
     const prog = getEssayProgress(getActiveProfile(), essay.id);
     recallDraft = prog.lastDraftText || '';
     recallEvaluated = false;
@@ -469,11 +478,14 @@
   function openEssay(essayId, startMode = 'read') {
     const activeProf = ensureProfileOrPrompt();
     if (!activeProf) return;
-    const idx = ESSAYS.findIndex(e => e.id === essayId);
-    if (idx === -1) return;
+    const found = ESSAYS.find(e => e.id === essayId);
+    if (!found) return;
+    const subj = found.subject || 'su';
+    const list = getEssaysBySubject(subj);
+    const idx = list.findIndex(e => e.id === essayId);
     stopTimer();
-    activeMenuTab = 'essay';
-    initEssayState(idx, startMode);
+    activeMenuTab = subj === 'kt' ? 'econ' : 'essay';
+    initEssayState(subj, idx, startMode);
     view = 'essay';
     render();
   }
@@ -623,20 +635,22 @@
         }).join('')
       : `<tr><td colspan="5" style="text-align:center;">Thí sinh này chưa hoàn thành bộ trắc nghiệm nào.</td></tr>`;
 
-    const essayRows = profile
-      ? ESSAYS.map(e => {
-          const pr = getEssayProgress(profile, e.id);
-          const status = pr.mastered ? '✓ Đã thuộc vững' : (pr.clozeBestPct !== null || pr.recallBestCount !== null ? 'Đang ôn' : 'Chưa học');
-          return `
-            <tr>
-              <td><strong>${escapeHtml(e.code)}</strong></td>
-              <td>${pr.clozeBestPct !== null ? `${pr.clozeBestPct}%` : '—'}</td>
-              <td>${pr.recallBestCount !== null ? `${pr.recallBestCount}/4 ý` : '—'}</td>
-              <td>${status}</td>
-            </tr>
-          `;
-        }).join('')
-      : '';
+    const buildEssayTableRows = (subj) => getEssaysBySubject(subj).map(e => {
+      const pr = getEssayProgress(profile, e.id);
+      const totalB = e.bullets.length;
+      const status = pr.mastered ? '✓ Đã thuộc vững' : (pr.clozeBestPct !== null || pr.recallBestCount !== null ? 'Đang ôn' : 'Chưa học');
+      return `
+        <tr>
+          <td><strong>${escapeHtml(e.code)}</strong> · ${escapeHtml(e.title)}</td>
+          <td>${pr.clozeBestPct !== null ? `${pr.clozeBestPct}%` : '—'}</td>
+          <td>${pr.recallBestCount !== null ? `${pr.recallBestCount}/${totalB} ý` : '—'}</td>
+          <td>${status}</td>
+        </tr>
+      `;
+    }).join('');
+
+    const suEssayRows = profile ? buildEssayTableRows('su') : '';
+    const ktEssayRows = profile ? buildEssayTableRows('kt') : '';
 
     const profileSwitchBtns = allProfiles.map(p => {
       const doneCount = new Set(p.attempts.map(a => a.examId)).size;
@@ -665,13 +679,22 @@
             <tbody>${rows}</tbody>
           </table>
         </div>
-        <div class="nav-section-title" style="margin-top:16px;">Tiến độ học thuộc Tự luận (5 câu):</div>
+        <div class="nav-section-title" style="margin-top:16px;">Tiến độ Tự luận Lịch Sử (5 câu):</div>
         <div style="overflow-x:auto;">
           <table class="history-table">
             <thead>
-              <tr><th>Câu</th><th>Điền từ khóa</th><th>Tự trả bài</th><th>Trạng thái</th></tr>
+              <tr><th>Câu</th><th>Điền từ</th><th>Trả bài</th><th>Trạng thái</th></tr>
             </thead>
-            <tbody>${essayRows}</tbody>
+            <tbody>${suEssayRows}</tbody>
+          </table>
+        </div>
+        <div class="nav-section-title" style="margin-top:16px;">Tiến độ Tự luận Kinh Tế (7 câu):</div>
+        <div style="overflow-x:auto;">
+          <table class="history-table">
+            <thead>
+              <tr><th>Câu</th><th>Điền từ</th><th>Trả bài</th><th>Trạng thái</th></tr>
+            </thead>
+            <tbody>${ktEssayRows}</tbody>
           </table>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px;flex-wrap:wrap;">
@@ -716,22 +739,31 @@
     const profile = getActiveProfile();
     const mainList = EXAMS.filter(e => (e.category || 'main') === 'main');
     const practiceList = EXAMS.filter(e => e.category === 'practice');
-    const masteredEssays = profile ? ESSAYS.filter(e => getEssayProgress(profile, e.id).mastered).length : 0;
+    const suEssays = getEssaysBySubject('su');
+    const ktEssays = getEssaysBySubject('kt');
 
     let listHtml = '';
     let tabHeading = '';
     let summaryPill = '';
 
-    if (activeMenuTab === 'essay') {
-      tabHeading = '5 CÂU TỰ LUẬN HỌC THUỘC (NGUYÊN VĂN · ĐIỀN TỪ · TRẢ BÀI)';
-      summaryPill = `Đã thuộc: ${masteredEssays} / ${ESSAYS.length} câu`;
-      listHtml = ESSAYS.map(essay => {
+    if (activeMenuTab === 'essay' || activeMenuTab === 'econ') {
+      const isEcon = activeMenuTab === 'econ';
+      const activeList = isEcon ? ktEssays : suEssays;
+      const masteredCount = profile ? activeList.filter(e => getEssayProgress(profile, e.id).mastered).length : 0;
+
+      tabHeading = isEcon
+        ? '7 CÂU TỰ LUẬN KINH TẾ — BÀI 5 & BÀI 7 (ĐỌC · ĐIỀN TỪ · TRẢ BÀI)'
+        : '5 CÂU TỰ LUẬN LỊCH SỬ — CHỦ ĐỀ 1 (ĐỌC · ĐIỀN TỪ · TRẢ BÀI)';
+      summaryPill = `Đã thuộc: ${masteredCount} / ${activeList.length} câu`;
+
+      listHtml = activeList.map(essay => {
         const pr = getEssayProgress(profile, essay.id);
+        const totalB = essay.bullets.length;
         const chips = [];
         if (pr.mastered) chips.push(`<span class="tag-chip done">✓ Đã thuộc vững</span>`);
         if (pr.clozeBestPct !== null) chips.push(`<span class="tag-chip progress">Điền từ: ${pr.clozeBestPct}%</span>`);
-        if (pr.recallBestCount !== null) chips.push(`<span class="tag-chip">Trả bài: ${pr.recallBestCount}/4 ý</span>`);
-        const meta = `4 ý cốt lõi · Đọc nguyên văn trước, luyện điền từ khóa và tự viết trả bài`;
+        if (pr.recallBestCount !== null) chips.push(`<span class="tag-chip">Trả bài: ${pr.recallBestCount}/${totalB} ý</span>`);
+        const meta = `${totalB} ý cốt lõi · Đọc nguyên văn trước, luyện điền từ khóa và tự viết trả bài`;
 
         return `
           <div class="exam-row">
@@ -844,24 +876,28 @@
 
     appEl.innerHTML = `
       <header class="home-header">
-        <div class="title-plaque">ÔN TẬP LỊCH SỬ — CHỦ ĐỀ 1</div>
-        <div class="subtitle-strip">Chủ nghĩa xã hội từ năm 1917 đến nay · 87 câu Trắc nghiệm + 5 câu Tự luận học thuộc</div>
+        <div class="title-plaque">ÔN TẬP LỊCH SỬ &amp; KINH TẾ</div>
+        <div class="subtitle-strip">Lịch sử Chủ đề 1 (87 TN + 5 Tự luận) · Kinh tế Bài 5 &amp; 7 (7 Tự luận học thuộc)</div>
         <div class="student-bar">${studentBarHtml}</div>
       </header>
 
       <main class="folded-card menu-card">
         <div class="menu-tabs" role="tablist" aria-label="Chọn khu vực ôn tập">
           <button type="button" role="tab" aria-selected="${activeMenuTab === 'main'}" class="menu-tab-btn ${activeMenuTab === 'main' ? 'active' : ''}" data-switch-tab="main">
-            <span>3 Đề Tổng Hợp</span>
+            <span>3 Đề Sử (TN)</span>
             <span class="menu-tab-sub">67 câu · Phần I &amp; II</span>
           </button>
           <button type="button" role="tab" aria-selected="${activeMenuTab === 'practice'}" class="menu-tab-btn ${activeMenuTab === 'practice' ? 'active' : ''}" data-switch-tab="practice">
-            <span>Luyện Tư Liệu Đ/S</span>
-            <span class="menu-tab-sub">20 câu còn lại · Phủ 100%</span>
+            <span>Tư Liệu Sử Đ/S</span>
+            <span class="menu-tab-sub">20 câu còn lại</span>
           </button>
           <button type="button" role="tab" aria-selected="${activeMenuTab === 'essay'}" class="menu-tab-btn ${activeMenuTab === 'essay' ? 'active' : ''}" data-switch-tab="essay">
-            <span>Tự Luận Học Thuộc</span>
-            <span class="menu-tab-sub">5 câu · Đọc thuộc &amp; Trả bài</span>
+            <span>Tự Luận Sử</span>
+            <span class="menu-tab-sub">5 câu · Đọc &amp; Trả bài</span>
+          </button>
+          <button type="button" role="tab" aria-selected="${activeMenuTab === 'econ'}" class="menu-tab-btn ${activeMenuTab === 'econ' ? 'active' : ''}" data-switch-tab="econ">
+            <span>Tự Luận Kinh Tế</span>
+            <span class="menu-tab-sub">7 câu · Bài 5 &amp; Bài 7</span>
           </button>
         </div>
 
@@ -874,15 +910,18 @@
       </main>
 
       <p class="home-footer-note">
-        Chấm tức thì từng câu trắc nghiệm · Học nguyên văn &amp; tự trả bài tự luận · Tự động lưu cache theo tên thí sinh
+        Chấm tức thì từng câu trắc nghiệm · Học nguyên văn, điền từ khóa &amp; tự trả bài Sử + Kinh tế · Lưu cache theo tên
       </p>
     `;
   }
 
-  /* -------------------- Render Essay Studio (3 Modes) -------------------- */
+  /* -------------------- Render Essay Studio (3 Modes, Dynamic Bullet Count) -------------------- */
   function renderEssayStudio() {
     const profile = getActiveProfile();
-    const essay = ESSAYS[activeEssayIdx];
+    const subjectList = getEssaysBySubject(activeEssaySubject);
+    const essay = getActiveEssay();
+    const totalB = essay.bullets.length;
+    const subjLabel = activeEssaySubject === 'kt' ? 'KINH TẾ' : 'LỊCH SỬ';
     const prog = getEssayProgress(profile, essay.id);
 
     let modeBodyHtml = '';
@@ -890,9 +929,10 @@
     if (essayMode === 'read') {
       const bulletsHtml = essay.bullets.map((b, bi) => {
         const isMasked = essayHideMode && !essayRevealedBullets[bi];
+        const prefix = totalB > 1 ? '- ' : '';
         const inner = isMasked
           ? `<button type="button" class="essay-hidden-mask" data-toggle-bullet="${bi}">Đang che để tự nhẩm — Bấm vào đây để lật xem nguyên văn</button>`
-          : `<p class="essay-verbatim-text">- ${highlightVerbatimText(b.text, b.highlights)}</p>`;
+          : `<p class="essay-verbatim-text">${prefix}${highlightVerbatimText(b.text, b.highlights)}</p>`;
 
         return `
           <div class="essay-bullet-card">
@@ -915,7 +955,7 @@
               ${essayHideMode ? '✓ Đang bật chế độ che để nhẩm' : 'Bật chế độ che để nhẩm'}
             </button>
           </div>
-          <span class="fb-sub">Đọc kỹ nguyên văn 4 ý trước khi luyện trả bài</span>
+          <span class="fb-sub">Đọc kỹ nguyên văn (${totalB} ý) trước khi luyện trả bài</span>
         </div>
 
         <div class="essay-bullets">${bulletsHtml}</div>
@@ -933,7 +973,6 @@
       let correctBlanks = 0;
 
       const bulletsHtml = essay.bullets.map(b => {
-        // Split b.text sequentially by each phrase in b.blanks
         let remaining = b.text;
         let rendered = '';
         for (const phrase of b.blanks) {
@@ -966,11 +1005,12 @@
           }
         }
         rendered += escapeHtml(remaining);
+        const prefix = totalB > 1 ? '- ' : '';
 
         return `
           <div class="essay-bullet-card">
             <div class="essay-bullet-head"><span class="essay-cue-tag">${escapeHtml(b.cue)}</span></div>
-            <p class="cloze-bullet-text">- ${rendered}</p>
+            <p class="cloze-bullet-text">${prefix}${rendered}</p>
           </div>
         `;
       }).join('');
@@ -1024,17 +1064,16 @@
         </div>
       `;
     } else {
-      // Mode 3: Free Recall
       if (!recallEvaluated) {
         modeBodyHtml = `
           <div class="essay-toolbar">
-            <span class="fb-sub">Đáp án đã được ẩn hoàn toàn. Hãy tự gõ lại đủ 4 ý bạn nhớ được (không cần giống từng dấu câu), hoặc nhẩm ngoài giấy rồi bấm Đối chiếu.</span>
+            <span class="fb-sub">Đáp án đã được ẩn hoàn toàn. Hãy tự gõ lại đủ ${totalB} ý bạn nhớ được (không cần giống từng dấu câu), hoặc nhẩm ngoài giấy rồi bấm Đối chiếu.</span>
           </div>
 
           <textarea
             id="recall-textarea"
             class="recall-textarea"
-            placeholder="Gõ bài trả lời của bạn tại đây (mỗi ý xuống một dòng cho dễ đối chiếu)..."
+            placeholder="Gõ bài trả lời của bạn tại đây..."
           >${escapeHtml(recallDraft)}</textarea>
 
           <div class="essay-action-row">
@@ -1045,7 +1084,8 @@
       } else {
         const results = evaluateRecall(essay, recallDraft);
         const totalHit = results.filter(r => r.checked).length;
-        const fbClass = totalHit === 4 ? 'fb-ok' : totalHit >= 2 ? 'fb-partial' : 'fb-bad';
+        const fbClass = totalHit === totalB ? 'fb-ok' : totalHit >= Math.ceil(totalB / 2) ? 'fb-partial' : 'fb-bad';
+        const prefix = totalB > 1 ? '- ' : '';
 
         const cardsHtml = results.map(r => `
           <div class="recall-check-card ${r.checked ? 'hit' : 'miss'}">
@@ -1055,7 +1095,7 @@
                 ${r.checked ? '✓ Đã nhớ ý này' : '✗ Còn thiếu ý này'}
               </button>
             </div>
-            <p class="essay-verbatim-text" style="font-size:0.9rem;">- ${escapeHtml(r.text)}</p>
+            <p class="essay-verbatim-text" style="font-size:0.9rem;">${prefix}${escapeHtml(r.text)}</p>
             <div class="recall-kw-tags">
               ${r.kwResults.map(k => `<span class="rkw-tag ${k.found ? 'found' : 'missing'}">${k.found ? '✓' : '·'} ${escapeHtml(k.label)}</span>`).join('')}
             </div>
@@ -1064,14 +1104,14 @@
 
         modeBodyHtml = `
           <div class="instant-feedback-bar ${fbClass}" style="max-width:100%;">
-            <span>${totalHit === 4 ? '✓ Đã trả bài đủ 4/4 ý cốt lõi!' : `Kết quả đối chiếu: Đạt ${totalHit}/4 ý.`}</span>
+            <span>${totalHit === totalB ? `✓ Đã trả bài đủ ${totalB}/${totalB} ý cốt lõi!` : `Kết quả đối chiếu: Đạt ${totalHit}/${totalB} ý.`}</span>
             <span class="fb-sub">Bạn có thể bấm nút trên mỗi ý để tự xác nhận nếu diễn đạt theo cách khác</span>
           </div>
 
           <div class="recall-compare-grid">
             <div class="recall-user-box">
               <span class="essay-cue-tag">Bài trả lời của bạn</span>
-              <p class="recall-user-text">${recallDraft.trim() ? escapeHtml(recallDraft) : '(Bạn chưa gõ nội dung — dùng chế độ tự nhẩm & đối chiếu 4 ý bên phải)'}</p>
+              <p class="recall-user-text">${recallDraft.trim() ? escapeHtml(recallDraft) : `(Bạn chưa gõ nội dung — dùng chế độ tự nhẩm & đối chiếu ${totalB} ý bên phải)`}</p>
             </div>
             <div class="recall-check-list">${cardsHtml}</div>
           </div>
@@ -1090,7 +1130,7 @@
       <header class="quiz-topbar">
         <div class="topbar-left">
           <button type="button" class="btn-ink btn-sm" data-go-home>← Menu đề</button>
-          <span class="status-pill">TỰ LUẬN · ${escapeHtml(essay.code)}${profile ? ' · ' + escapeHtml(profile.name) : ''}</span>
+          <span class="status-pill">${subjLabel} · ${escapeHtml(essay.code)}${profile ? ' · ' + escapeHtml(profile.name) : ''}</span>
         </div>
         <div class="topbar-right">
           <span class="status-pill">${prog.mastered ? '✓ Đã thuộc' : 'Đang ôn'}</span>
@@ -1099,7 +1139,7 @@
 
       <main class="quiz-stage">
         <div class="question-header-wrap">
-          <div class="question-num-box">TỰ LUẬN — ${escapeHtml(essay.code)}</div>
+          <div class="question-num-box">${subjLabel} — ${escapeHtml(essay.code)}</div>
           <span class="part-mini-tag">${escapeHtml(essay.topic)}</span>
         </div>
 
@@ -1117,10 +1157,10 @@
       </main>
 
       <footer class="quiz-bottombar">
-        <button type="button" class="btn-ink" data-prev-essay ${activeEssayIdx === 0 ? 'disabled' : ''}>← Câu tự luận trước</button>
-        <div class="progress-center">Câu ${activeEssayIdx + 1} / ${ESSAYS.length}</div>
-        ${activeEssayIdx < ESSAYS.length - 1
-          ? `<button type="button" class="btn-ink btn-peach" data-next-essay>Câu tự luận tiếp →</button>`
+        <button type="button" class="btn-ink" data-prev-essay ${activeEssayIdx === 0 ? 'disabled' : ''}>← Câu trước</button>
+        <div class="progress-center">Câu ${activeEssayIdx + 1} / ${subjectList.length}</div>
+        ${activeEssayIdx < subjectList.length - 1
+          ? `<button type="button" class="btn-ink btn-peach" data-next-essay>Câu tiếp theo →</button>`
           : `<button type="button" class="btn-ink btn-ochre" data-go-home>← Về menu tự luận</button>`
         }
       </footer>
@@ -1383,7 +1423,7 @@
       clozeValues[idx] = e.target.value;
     } else if (e.target.id === 'recall-textarea') {
       recallDraft = e.target.value;
-      const essay = ESSAYS[activeEssayIdx];
+      const essay = getActiveEssay();
       if (essay) updateEssayProgress(essay.id, { lastDraftText: recallDraft });
     }
   });
@@ -1475,7 +1515,7 @@
       return;
     }
     if (btn.hasAttribute('data-toggle-mastered')) {
-      const essay = ESSAYS[activeEssayIdx];
+      const essay = getActiveEssay();
       const cur = getEssayProgress(getActiveProfile(), essay.id);
       const next = !cur.mastered;
       updateEssayProgress(essay.id, { mastered: next });
@@ -1487,7 +1527,7 @@
       const nextMode = btn.getAttribute('data-cloze-input-mode');
       if (nextMode !== clozeInputMode) {
         clozeInputMode = nextMode;
-        const slots = getEssayBlanksFlat(ESSAYS[activeEssayIdx]);
+        const slots = getEssayBlanksFlat(getActiveEssay());
         clozeValues = slots.map(() => '');
         clozeUsedChipBySlot = {};
         clozeActiveSlot = 0;
@@ -1499,7 +1539,6 @@
     if (btn.hasAttribute('data-select-slot') && !clozeChecked) {
       const sIdx = parseInt(btn.getAttribute('data-select-slot'), 10);
       if (clozeValues[sIdx]) {
-        // Clicking a filled slot clears it and re-selects it
         clozeValues[sIdx] = '';
         delete clozeUsedChipBySlot[sIdx];
       }
@@ -1511,7 +1550,6 @@
       const chipIdx = parseInt(btn.getAttribute('data-pick-chip'), 10);
       const chip = clozeBankOrder.find(c => c.chipIdx === chipIdx);
       if (!chip) return;
-      // Place into active slot (or first empty slot if active already filled)
       let target = clozeActiveSlot;
       if (clozeValues[target]) {
         const firstEmpty = clozeValues.findIndex(v => !v);
@@ -1526,7 +1564,7 @@
       return;
     }
     if (btn.hasAttribute('data-reset-cloze')) {
-      const slots = getEssayBlanksFlat(ESSAYS[activeEssayIdx]);
+      const slots = getEssayBlanksFlat(getActiveEssay());
       clozeValues = slots.map(() => '');
       clozeUsedChipBySlot = {};
       clozeActiveSlot = 0;
@@ -1535,7 +1573,7 @@
       return;
     }
     if (btn.hasAttribute('data-check-cloze')) {
-      const essay = ESSAYS[activeEssayIdx];
+      const essay = getActiveEssay();
       const slots = getEssayBlanksFlat(essay);
       let ok = 0;
       slots.forEach((s, i) => { if (normalizeVi(clozeValues[i]) === normalizeVi(s.answer)) ok++; });
@@ -1548,7 +1586,8 @@
       return;
     }
     if (btn.hasAttribute('data-eval-recall')) {
-      const essay = ESSAYS[activeEssayIdx];
+      const essay = getActiveEssay();
+      const totalB = essay.bullets.length;
       recallManualTicks = {};
       recallEvaluated = true;
       const results = evaluateRecall(essay, recallDraft);
@@ -1558,14 +1597,15 @@
       updateEssayProgress(essay.id, {
         lastDraftText: recallDraft,
         recallBestCount: bestRecall,
-        mastered: cur.mastered || hitCount === 4,
+        mastered: cur.mastered || hitCount === totalB,
       });
       render();
       return;
     }
     if (btn.hasAttribute('data-toggle-recall-tick')) {
       const bi = parseInt(btn.getAttribute('data-toggle-recall-tick'), 10);
-      const essay = ESSAYS[activeEssayIdx];
+      const essay = getActiveEssay();
+      const totalB = essay.bullets.length;
       const resultsBefore = evaluateRecall(essay, recallDraft);
       recallManualTicks[bi] = !resultsBefore[bi].checked;
       const resultsAfter = evaluateRecall(essay, recallDraft);
@@ -1574,7 +1614,7 @@
       const bestRecall = cur.recallBestCount === null ? hitCount : Math.max(cur.recallBestCount, hitCount);
       updateEssayProgress(essay.id, {
         recallBestCount: bestRecall,
-        mastered: cur.mastered || hitCount === 4,
+        mastered: cur.mastered || hitCount === totalB,
       });
       render();
       return;
@@ -1586,11 +1626,12 @@
       return;
     }
     if (btn.hasAttribute('data-prev-essay')) {
-      if (activeEssayIdx > 0) { initEssayState(activeEssayIdx - 1, 'read'); render(); window.scrollTo({ top: 0, behavior: 'instant' }); }
+      if (activeEssayIdx > 0) { initEssayState(activeEssaySubject, activeEssayIdx - 1, 'read'); render(); window.scrollTo({ top: 0, behavior: 'instant' }); }
       return;
     }
     if (btn.hasAttribute('data-next-essay')) {
-      if (activeEssayIdx < ESSAYS.length - 1) { initEssayState(activeEssayIdx + 1, 'read'); render(); window.scrollTo({ top: 0, behavior: 'instant' }); }
+      const list = getEssaysBySubject(activeEssaySubject);
+      if (activeEssayIdx < list.length - 1) { initEssayState(activeEssaySubject, activeEssayIdx + 1, 'read'); render(); window.scrollTo({ top: 0, behavior: 'instant' }); }
       return;
     }
   });

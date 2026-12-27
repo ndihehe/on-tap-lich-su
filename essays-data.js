@@ -1,11 +1,13 @@
-// Auto-curated 100% verbatim from 3-page History Essay PDF (Câu 1, Câu 4, Câu 5, Câu 8, Câu 9)
-// Each essay supports: (1) Full Verbatim Read + Keyword Highlight / Flashcard Hide,
-// (2) Cloze Keyword Fill-in (Chip Tap or Type-in), (3) Free Recall Write + Auto Keyword Matching
+// Verbatim Essay Data for:
+// 1. Lịch sử Chủ đề 1 (5 câu: Câu 1, 4, 5, 8, 9) — subject: 'su'
+// 2. Kinh tế (GDKT&PL 11) Ôn tập cuối kỳ 1 (7 câu: Bài 5 [Câu 1-4] & Bài 7 [Câu 5-7]) — subject: 'kt'
 window.ESSAYS_DATA = [
+  // ======================== LỊCH SỬ (5 CÂU) ========================
   {
     id: 'tluan-cau-1',
+    subject: 'su',
     code: 'CÂU 1',
-    badgeTop: 'CÂU',
+    badgeTop: 'SỬ',
     badgeNum: '01',
     title: 'Quá trình hình thành Liên bang Cộng hòa xã hội chủ nghĩa Xô viết',
     question: 'Câu 1: Trình bày quá trình hình thành Liên bang Cộng hòa xã hội chủ nghĩa Xô viết.',
@@ -61,8 +63,9 @@ window.ESSAYS_DATA = [
   },
   {
     id: 'tluan-cau-4',
+    subject: 'su',
     code: 'CÂU 4',
-    badgeTop: 'CÂU',
+    badgeTop: 'SỬ',
     badgeNum: '04',
     title: 'Nguyên nhân sụp đổ mô hình CNXH ở Đông Âu và Liên Xô',
     question: 'Câu 4: Giải thích nguyên nhân dẫn đến sự sụp đổ mô hình chủ nghĩa xã hội ở Đông Âu và Liên Xô.',
@@ -116,8 +119,9 @@ window.ESSAYS_DATA = [
   },
   {
     id: 'tluan-cau-5',
+    subject: 'su',
     code: 'CÂU 5',
-    badgeTop: 'CÂU',
+    badgeTop: 'SỬ',
     badgeNum: '05',
     title: 'Bài học đối với công cuộc xây dựng CNXH ở Việt Nam hiện nay',
     question: 'Câu 5: Sự sụp đổ mô hình chủ nghĩa xã hội ở Đông Âu và Liên Xô đã để lại những bài học gì đối với công cuộc xây dựng chủ nghĩa xã hội ở Việt Nam hiện nay?',
@@ -171,8 +175,9 @@ window.ESSAYS_DATA = [
   },
   {
     id: 'tluan-cau-8',
+    subject: 'su',
     code: 'CÂU 8',
-    badgeTop: 'CÂU',
+    badgeTop: 'SỬ',
     badgeNum: '08',
     title: 'Kinh nghiệm từ cải cách mở cửa ở Trung Quốc cho Việt Nam',
     question: 'Câu 8: Từ thành công của công cuộc cải cách mở cửa ở Trung Quốc (từ tháng 12-1978), có thể rút ra những kinh nghiệm thực tiễn nào cho công cuộc xây dựng chủ nghĩa xã hội ở Việt Nam?',
@@ -226,8 +231,9 @@ window.ESSAYS_DATA = [
   },
   {
     id: 'tluan-cau-9',
+    subject: 'su',
     code: 'CÂU 9',
-    badgeTop: 'CÂU',
+    badgeTop: 'SỬ',
     badgeNum: '09',
     title: 'Chứng minh CNXH vẫn có sức sống và triển vọng từ 1991 đến nay',
     question: 'Câu 9: Vận dụng kiến thức lịch sử từ năm 1991 đến nay, hãy giải thích vì sao có thể khẳng định chủ nghĩa xã hội vẫn có sức sống và triển vọng thực sự trên thế giới?',
@@ -274,6 +280,237 @@ window.ESSAYS_DATA = [
           { label: 'Thành tựu thực tiễn ở châu Á và Mỹ La-tinh', patterns: ['chau a', 'my la-tinh', 'mi la-tinh', 'my latinh', 'mi latinh', 'my la tinh', 'mi la tinh'] },
           { label: 'Chứng minh có sức sống, triển vọng thực sự', patterns: ['suc song', 'trien vong'] },
           { label: 'Phù hợp xu thế phát triển thời đại', patterns: ['xu the phat trien', 'thoi dai'] },
+        ],
+      },
+    ],
+  },
+
+  // ======================== KINH TẾ — ÔN TẬP CUỐI KỲ 1 (7 CÂU) ========================
+  {
+    id: 'kt-cau-1',
+    subject: 'kt',
+    code: 'CÂU 1',
+    badgeTop: 'KINH TẾ',
+    badgeNum: '01',
+    title: 'Khái niệm lao động',
+    question: 'Câu 1 (Bài 5): Trình bày khái niệm lao động.',
+    topic: 'Bài 5 · Thị trường lao động',
+    bullets: [
+      {
+        cue: 'Khái niệm lao động',
+        text: 'Lao động là hoạt động có mục đích, có ý thức của con người nhằm tạo ra các sản phẩm phục vụ cho các nhu cầu của đời sống xã hội.',
+        highlights: ['hoạt động có mục đích, có ý thức', 'tạo ra các sản phẩm', 'nhu cầu của đời sống xã hội'],
+        blanks: ['có mục đích', 'có ý thức', 'các sản phẩm', 'đời sống xã hội'],
+        keywords: [
+          { label: 'Hoạt động có mục đích, có ý thức', patterns: ['co muc dich', 'co y thuc'] },
+          { label: 'Của con người', patterns: ['con nguoi'] },
+          { label: 'Tạo ra các sản phẩm', patterns: ['tao ra', 'san pham'] },
+          { label: 'Phục vụ nhu cầu đời sống xã hội', patterns: ['nhu cau', 'doi song xa hoi'] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'kt-cau-2',
+    subject: 'kt',
+    code: 'CÂU 2',
+    badgeTop: 'KINH TẾ',
+    badgeNum: '02',
+    title: 'Khái niệm thị trường lao động',
+    question: 'Câu 2 (Bài 5): Trình bày khái niệm thị trường lao động.',
+    topic: 'Bài 5 · Thị trường lao động',
+    bullets: [
+      {
+        cue: 'Khái niệm thị trường lao động',
+        text: 'Thị trường lao động là nơi thực hiện các quan hệ xã hội giữa người bán sức lao động và người mua sức lao động, thông qua các hình thức thoả thuận về giá cả và các điều kiện làm việc khác, thông qua hợp đồng.',
+        highlights: ['quan hệ xã hội', 'người bán sức lao động', 'người mua sức lao động', 'thoả thuận về giá cả', 'điều kiện làm việc khác', 'hợp đồng'],
+        blanks: ['quan hệ xã hội', 'người bán sức lao động', 'người mua sức lao động', 'giá cả', 'hợp đồng'],
+        keywords: [
+          { label: 'Nơi thực hiện các quan hệ xã hội', patterns: ['quan he xa hoi'] },
+          { label: 'Người bán và người mua sức lao động', patterns: ['nguoi ban suc lao dong', 'nguoi mua suc lao dong'] },
+          { label: 'Thoả thuận về giá cả & điều kiện làm việc', patterns: ['thoa thuan', 'gia ca', 'dieu kien lam viec'] },
+          { label: 'Thông qua hợp đồng', patterns: ['hop dong'] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'kt-cau-3',
+    subject: 'kt',
+    code: 'CÂU 3',
+    badgeTop: 'KINH TẾ',
+    badgeNum: '03',
+    title: 'Các yếu tố cơ bản của thị trường lao động',
+    question: 'Câu 3 (Bài 5): Trình bày các yếu tố cơ bản của thị trường lao động.',
+    topic: 'Bài 5 · Thị trường lao động',
+    bullets: [
+      {
+        cue: 'Yếu tố 1 — Người lao động',
+        text: 'Người lao động: Cung ứng sức lao động.',
+        highlights: ['Người lao động', 'Cung ứng sức lao động'],
+        blanks: ['Người lao động', 'Cung ứng sức lao động'],
+        keywords: [
+          { label: 'Người lao động', patterns: ['nguoi lao dong'] },
+          { label: 'Cung ứng sức lao động', patterns: ['cung ung suc lao dong', 'cung ung'] },
+        ],
+      },
+      {
+        cue: 'Yếu tố 2 — Người sử dụng lao động',
+        text: 'Người sử dụng lao động: Có nhu cầu thuê lao động.',
+        highlights: ['Người sử dụng lao động', 'nhu cầu thuê lao động'],
+        blanks: ['Người sử dụng lao động', 'nhu cầu thuê lao động'],
+        keywords: [
+          { label: 'Người sử dụng lao động', patterns: ['nguoi su dung lao dong'] },
+          { label: 'Có nhu cầu thuê lao động', patterns: ['nhu cau thue lao dong', 'thue lao dong'] },
+        ],
+      },
+      {
+        cue: 'Yếu tố 3 — Giá cả sức lao động',
+        text: 'Giá cả sức lao động: Tiền công, tiền lương, các chế độ phụ cấp khác.',
+        highlights: ['Giá cả sức lao động', 'Tiền công, tiền lương', 'các chế độ phụ cấp khác'],
+        blanks: ['Giá cả sức lao động', 'Tiền công, tiền lương', 'các chế độ phụ cấp khác'],
+        keywords: [
+          { label: 'Giá cả sức lao động', patterns: ['gia ca suc lao dong'] },
+          { label: 'Tiền công, tiền lương', patterns: ['tien cong', 'tien luong'] },
+          { label: 'Các chế độ phụ cấp khác', patterns: ['phu cap', 'che do phu cap'] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'kt-cau-4',
+    subject: 'kt',
+    code: 'CÂU 4',
+    badgeTop: 'KINH TẾ',
+    badgeNum: '04',
+    title: 'Mối quan hệ giữa thị trường lao động và thị trường việc làm',
+    question: 'Câu 4 (Bài 5): Trình bày mối quan hệ giữa thị trường lao động và thị trường việc làm.',
+    topic: 'Bài 5 · Thị trường lao động',
+    bullets: [
+      {
+        cue: 'Mối quan hệ giữa hai thị trường',
+        text: 'Thông qua các dịch vụ kết nối nhà tuyển dụng và người lao động, thị trường việc làm giúp người lao động tìm được chỗ làm phù hợp, người sử dụng lao động tìm được người thích hợp, giúp cho thị trường lao động nhanh chóng đạt đến trạng thái cân bằng cung - cầu lao động.',
+        highlights: ['dịch vụ kết nối nhà tuyển dụng và người lao động', 'tìm được chỗ làm phù hợp', 'tìm được người thích hợp', 'cân bằng cung - cầu lao động'],
+        blanks: ['kết nối nhà tuyển dụng và người lao động', 'chỗ làm phù hợp', 'người thích hợp', 'cân bằng cung - cầu lao động'],
+        keywords: [
+          { label: 'Dịch vụ kết nối nhà tuyển dụng & người lao động', patterns: ['dich vu ket noi', 'nha tuyen dung', 'ket noi'] },
+          { label: 'Người lao động tìm chỗ làm phù hợp', patterns: ['cho lam phu hop', 'viec lam phu hop'] },
+          { label: 'Người sử dụng lao động tìm người thích hợp', patterns: ['nguoi thich hop', 'nguoi su dung lao dong'] },
+          { label: 'Đạt trạng thái cân bằng cung – cầu lao động', patterns: ['can bang cung', 'cung - cau', 'cung cau'] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'kt-cau-5',
+    subject: 'kt',
+    code: 'CÂU 5',
+    badgeTop: 'KINH TẾ',
+    badgeNum: '05',
+    title: 'Khái niệm đạo đức kinh doanh',
+    question: 'Câu 5 (Bài 7): Trình bày khái niệm đạo đức kinh doanh.',
+    topic: 'Bài 7 · Đạo đức kinh doanh',
+    bullets: [
+      {
+        cue: 'Khái niệm đạo đức kinh doanh',
+        text: 'Đạo đức kinh doanh là tập hợp các nguyên tắc, chuẩn mực đạo đức cơ bản được biểu hiện cụ thể trong các lĩnh vực kinh doanh, có tác dụng điều chỉnh, đánh giá, hướng dẫn hành vi của các chủ thể trong kinh doanh.',
+        highlights: ['tập hợp các nguyên tắc, chuẩn mực đạo đức cơ bản', 'biểu hiện cụ thể trong các lĩnh vực kinh doanh', 'điều chỉnh, đánh giá, hướng dẫn hành vi', 'chủ thể trong kinh doanh'],
+        blanks: ['nguyên tắc, chuẩn mực đạo đức cơ bản', 'các lĩnh vực kinh doanh', 'điều chỉnh, đánh giá, hướng dẫn', 'các chủ thể trong kinh doanh'],
+        keywords: [
+          { label: 'Tập hợp nguyên tắc, chuẩn mực đạo đức cơ bản', patterns: ['nguyen tac', 'chuan muc dao duc'] },
+          { label: 'Biểu hiện cụ thể trong các lĩnh vực kinh doanh', patterns: ['bieu hien cu the', 'linh vuc kinh doanh'] },
+          { label: 'Điều chỉnh, đánh giá, hướng dẫn hành vi', patterns: ['dieu chinh', 'danh gia', 'huong dan hanh vi'] },
+          { label: 'Các chủ thể trong kinh doanh', patterns: ['chu the trong kinh doanh', 'chu the kinh doanh'] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'kt-cau-6',
+    subject: 'kt',
+    code: 'CÂU 6',
+    badgeTop: 'KINH TẾ',
+    badgeNum: '06',
+    title: 'Biểu hiện của đạo đức kinh doanh',
+    question: 'Câu 6 (Bài 7): Trình bày các biểu hiện của đạo đức kinh doanh.',
+    topic: 'Bài 7 · Đạo đức kinh doanh',
+    bullets: [
+      {
+        cue: 'Biểu hiện 1 — Trách nhiệm',
+        text: 'Trách nhiệm: hoàn thành tốt nhiệm vụ; tạo giá trị cho doanh nghiệp, cho xã hội, tuân thủ pháp luật, tôn trọng thiên nhiên, bảo vệ môi trường.',
+        highlights: ['Trách nhiệm', 'hoàn thành tốt nhiệm vụ', 'tạo giá trị cho doanh nghiệp, cho xã hội', 'tuân thủ pháp luật', 'bảo vệ môi trường'],
+        blanks: ['Trách nhiệm', 'tuân thủ pháp luật', 'bảo vệ môi trường'],
+        keywords: [
+          { label: 'Trách nhiệm', patterns: ['trach nhiem'] },
+          { label: 'Hoàn thành nhiệm vụ, tạo giá trị DN & xã hội', patterns: ['hoan thanh', 'tao gia tri'] },
+          { label: 'Tuân thủ pháp luật, bảo vệ môi trường', patterns: ['tuan thu phap luat', 'bao ve moi truong', 'thien nhien'] },
+        ],
+      },
+      {
+        cue: 'Biểu hiện 2 — Trung thực',
+        text: 'Trung thực: giữ chữ tín trong kinh doanh, công bằng, liêm chính.',
+        highlights: ['Trung thực', 'giữ chữ tín trong kinh doanh', 'công bằng, liêm chính'],
+        blanks: ['Trung thực', 'giữ chữ tín'],
+        keywords: [
+          { label: 'Trung thực', patterns: ['trung thuc'] },
+          { label: 'Giữ chữ tín trong kinh doanh', patterns: ['giu chu tin', 'chu tin'] },
+          { label: 'Công bằng, liêm chính', patterns: ['cong bang', 'liem chinh'] },
+        ],
+      },
+      {
+        cue: 'Biểu hiện 3 — Nguyên tắc',
+        text: 'Nguyên tắc: thực hiện đúng quy định của đơn vị, đảm bảo bí mật.',
+        highlights: ['Nguyên tắc', 'thực hiện đúng quy định của đơn vị', 'đảm bảo bí mật'],
+        blanks: ['Nguyên tắc', 'đảm bảo bí mật'],
+        keywords: [
+          { label: 'Nguyên tắc', patterns: ['nguyen tac'] },
+          { label: 'Thực hiện đúng quy định của đơn vị', patterns: ['quy dinh cua don vi', 'dung quy dinh'] },
+          { label: 'Đảm bảo bí mật', patterns: ['dam bao bi mat', 'bi mat'] },
+        ],
+      },
+      {
+        cue: 'Biểu hiện 4 — Tôn trọng con người',
+        text: 'Tôn trọng con người, tôn trọng bảo đảm quyền lợi của nhân viên, tôn trọng khách hàng, tôn trọng đối thủ cạnh tranh.',
+        highlights: ['Tôn trọng con người', 'quyền lợi của nhân viên', 'khách hàng', 'đối thủ cạnh tranh'],
+        blanks: ['Tôn trọng con người', 'đối thủ cạnh tranh'],
+        keywords: [
+          { label: 'Tôn trọng con người', patterns: ['ton trong con nguoi'] },
+          { label: 'Quyền lợi nhân viên & khách hàng', patterns: ['quyen loi cua nhan vien', 'nhan vien', 'khach hang'] },
+          { label: 'Tôn trọng đối thủ cạnh tranh', patterns: ['doi thu canh tranh'] },
+        ],
+      },
+      {
+        cue: 'Biểu hiện 5 — Gắn kết các lợi ích',
+        text: 'Gắn kết các lợi ích: gắn lợi ích của doanh nghiệp với lợi ích của khách hàng và xã hội.',
+        highlights: ['Gắn kết các lợi ích', 'lợi ích của doanh nghiệp', 'lợi ích của khách hàng và xã hội'],
+        blanks: ['Gắn kết các lợi ích', 'khách hàng và xã hội'],
+        keywords: [
+          { label: 'Gắn kết các lợi ích', patterns: ['gan ket cac loi ich', 'gan ket'] },
+          { label: 'Lợi ích doanh nghiệp với khách hàng & xã hội', patterns: ['loi ich cua doanh nghiep', 'khach hang va xa hoi'] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'kt-cau-7',
+    subject: 'kt',
+    code: 'CÂU 7',
+    badgeTop: 'KINH TẾ',
+    badgeNum: '07',
+    title: 'Vai trò của đạo đức kinh doanh',
+    question: 'Câu 7 (Bài 7): Trình bày vai trò của đạo đức kinh doanh.',
+    topic: 'Bài 7 · Đạo đức kinh doanh',
+    bullets: [
+      {
+        cue: 'Vai trò của đạo đức kinh doanh',
+        text: 'Thực hiện tốt đạo đức kinh doanh góp phần điều chỉnh hành vi của chủ thể kinh doanh theo hướng tích cực, nâng cao chất lượng và uy tín doanh nghiệp, làm hài lòng khách hàng, đồng thời tạo nên sự vững mạnh của nền kinh tế.',
+        highlights: ['điều chỉnh hành vi của chủ thể kinh doanh theo hướng tích cực', 'nâng cao chất lượng và uy tín doanh nghiệp', 'làm hài lòng khách hàng', 'tạo nên sự vững mạnh của nền kinh tế'],
+        blanks: ['theo hướng tích cực', 'chất lượng và uy tín doanh nghiệp', 'hài lòng khách hàng', 'sự vững mạnh của nền kinh tế'],
+        keywords: [
+          { label: 'Điều chỉnh hành vi chủ thể theo hướng tích cực', patterns: ['dieu chinh hanh vi', 'huong tich cuc'] },
+          { label: 'Nâng cao chất lượng và uy tín doanh nghiệp', patterns: ['chat luong', 'uy tin doanh nghiep', 'uy tin'] },
+          { label: 'Làm hài lòng khách hàng', patterns: ['hai long khach hang', 'hai long'] },
+          { label: 'Tạo sự vững mạnh của nền kinh tế', patterns: ['vung manh cua nen kinh te', 'vung manh'] },
         ],
       },
     ],
